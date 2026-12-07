@@ -10,7 +10,7 @@ import { ResourceMap } from '../../../../base/common/map.js';
 import { IFileStat, IFileService, FileSystemProviderCapabilities } from '../../../../platform/files/common/files.js';
 import { rtrim, startsWithIgnoreCase, equalsIgnoreCase } from '../../../../base/common/strings.js';
 import { coalesce } from '../../../../base/common/arrays.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 import { IDisposable, dispose } from '../../../../base/common/lifecycle.js';
 import { memoize } from '../../../../base/common/decorators.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -22,6 +22,8 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { assertReturnsDefined } from '../../../../base/common/types.js';
 import { IFilesConfigurationService } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { IMarkdownString } from '../../../../base/common/htmlContent.js';
+import { runOnChange } from '../../../../base/common/observable.js';
+import { IProjectsService } from '../../../services/projects/common/projects.js';
 
 export class ExplorerModel implements IDisposable {
 
@@ -35,13 +37,15 @@ export class ExplorerModel implements IDisposable {
 		fileService: IFileService,
 		configService: IConfigurationService,
 		filesConfigService: IFilesConfigurationService,
+		projectsService: IProjectsService,
 	) {
-		const setRoots = () => this._roots = this.contextService.getWorkspace().folders
+		// The Explorer shows the active project only
+		const setRoots = (activeProject: IWorkspaceFolder | undefined) => this._roots = (activeProject ? [activeProject] : this.contextService.getWorkspace().folders)
 			.map(folder => new ExplorerItem(folder.uri, fileService, configService, filesConfigService, undefined, true, false, false, false, folder.name));
-		setRoots();
+		setRoots(projectsService.activeProject.get());
 
-		this._listener = this.contextService.onDidChangeWorkspaceFolders(() => {
-			setRoots();
+		this._listener = runOnChange(projectsService.activeProject, activeProject => {
+			setRoots(activeProject);
 			this._onDidChangeRoots.fire();
 		});
 	}

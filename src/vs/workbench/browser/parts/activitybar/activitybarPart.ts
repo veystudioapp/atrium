@@ -41,6 +41,7 @@ import { IWorkbenchEnvironmentService } from '../../../services/environment/comm
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { SwitchCompositeViewAction } from '../compositeBarActions.js';
 import { IHostService } from '../../../services/host/browser/host.js';
+import { ProjectsBar } from './projectsBar.js';
 
 export class ActivitybarPart extends Part {
 
@@ -427,7 +428,11 @@ export class ActivityBarCompositeBar extends PaneCompositeBar {
 	private menuBarContainer: HTMLElement | undefined;
 	private compositeBarContainer: HTMLElement | undefined;
 	private readonly globalCompositeBar: GlobalCompositeBar | undefined;
+	private projectsBar: ProjectsBar | undefined;
 	private lastLayoutDimensions: Dimension | undefined;
+
+	/** The space between the projects and the view containers, where the line that sets them apart is. */
+	private static readonly PROJECTS_SEPARATOR_SPACE = 12;
 
 	private readonly keyboardNavigationDisposables = this._register(new DisposableStore());
 	private readonly menuBarKeyboardNavigation = this._register(new MutableDisposable<DisposableStore>());
@@ -601,6 +606,19 @@ export class ActivityBarCompositeBar extends PaneCompositeBar {
 			this.installMenubar();
 		}
 
+		// Projects, on top of the vertical activity bar
+		if (this.globalActivities && this.part === Parts.ACTIVITYBAR_PART && this.options.orientation === ActionsOrientation.VERTICAL) {
+			const projectsBar = this.projectsBar = this._register(this.instantiationService.createInstance(ProjectsBar, this.globalActivities.actionHeight, this.globalActivities.actionGap));
+			this.element.appendChild(projectsBar.element);
+			this.element.classList.add('has-projects');
+			this.element.style.setProperty('--projects-bar-separator-space', `${ActivityBarCompositeBar.PROJECTS_SEPARATOR_SPACE}px`);
+			this._register(projectsBar.onDidChangeHeight(() => {
+				if (this.lastLayoutDimensions) {
+					this.layout(this.lastLayoutDimensions.width, this.lastLayoutDimensions.height);
+				}
+			}));
+		}
+
 		// View Containers action bar
 		this.compositeBarContainer = super.create(this.element);
 
@@ -631,6 +649,14 @@ export class ActivityBarCompositeBar extends PaneCompositeBar {
 			} else {
 				width -= this.globalCompositeBar.element.clientWidth;
 			}
+		}
+		if (this.projectsBar) {
+			// The projects take the space the view containers leave, and at least half of it, scrolling past that
+			const available = Math.max(0, height - ActivityBarCompositeBar.PROJECTS_SEPARATOR_SPACE);
+			const viewContainersHeight = this.getVisiblePaneCompositeIds().length * this.options.compositeSize;
+			const projectsHeight = Math.min(this.projectsBar.getPreferredHeight(), Math.max(available / 2, available - viewContainersHeight));
+			this.projectsBar.layout(projectsHeight);
+			height = available - projectsHeight;
 		}
 		super.layout(width, height);
 	}

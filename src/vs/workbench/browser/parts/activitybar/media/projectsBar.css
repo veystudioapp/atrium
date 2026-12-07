@@ -1,0 +1,108 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.monaco-workbench .activitybar .projects-bar {
+	--project-avatar-color-0: color-mix(in srgb, var(--vscode-charts-blue) 80%, black);
+	--project-avatar-color-1: color-mix(in srgb, var(--vscode-charts-purple) 80%, black);
+	--project-avatar-color-2: color-mix(in srgb, var(--vscode-charts-green) 75%, black);
+	--project-avatar-color-3: color-mix(in srgb, var(--vscode-charts-orange) 80%, black);
+	--project-avatar-color-4: color-mix(in srgb, var(--vscode-charts-red) 80%, black);
+	--project-avatar-color-5: color-mix(in srgb, var(--vscode-charts-yellow) 55%, black);
+
+	flex: 0 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--projects-bar-item-gap);
+	overflow-x: hidden;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+.monaco-workbench .activitybar .projects-bar::-webkit-scrollbar {
+	display: none;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item {
+	position: relative;
+	flex: 0 0 var(--projects-bar-item-size);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	outline: none;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-avatar {
+	box-sizing: border-box;
+	width: calc(var(--projects-bar-item-size) - 6px);
+	height: calc(var(--projects-bar-item-size) - 6px);
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 13px;
+	font-weight: 600;
+	color: white;
+	opacity: 0.85;
+	transition: opacity 0.1s ease-out;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item:hover .project-avatar,
+.monaco-workbench .activitybar .projects-bar .project-item.active .project-avatar {
+	opacity: 1;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item.active .project-avatar {
+	box-shadow: 0 0 0 2px var(--vscode-activityBar-background), 0 0 0 3px var(--vscode-activityBar-foreground);
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item:focus-visible .project-avatar {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}
+
+/* The active project is marked at the edge of the rail too */
+.monaco-workbench .activitybar .projects-bar .project-item.active::before {
+	content: '';
+	position: absolute;
+	left: 0;
+	top: 25%;
+	bottom: 25%;
+	width: 3px;
+	border-radius: 0 3px 3px 0;
+	background-color: var(--vscode-activityBar-activeBorder, var(--vscode-activityBar-foreground));
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item.add-project .project-avatar {
+	border: 1px dashed var(--vscode-activityBar-inactiveForeground);
+	color: var(--vscode-activityBar-inactiveForeground);
+	font-size: 16px;
+	opacity: 1;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item.add-project:hover .project-avatar {
+	border-color: var(--vscode-activityBar-foreground);
+	color: var(--vscode-activityBar-foreground);
+}
+
+/* With projects on top, the view containers go to the bottom, set apart from the projects by a line */
+.monaco-workbench .activitybar > .content.has-projects > .composite-bar {
+	margin-top: auto;
+	margin-bottom: 0;
+	padding-top: var(--projects-bar-separator-space);
+	position: relative;
+}
+
+.monaco-workbench .activitybar > .content.has-projects > .composite-bar::before {
+	content: '';
+	position: absolute;
+	top: calc(var(--projects-bar-separator-space) / 2);
+	left: 25%;
+	right: 25%;
+	height: 1px;
+	background-color: var(--vscode-activityBar-inactiveForeground);
+	opacity: 0.3;
+}

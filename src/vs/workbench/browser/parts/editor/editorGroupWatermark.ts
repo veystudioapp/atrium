@@ -103,7 +103,10 @@ const emptyWindowEntries: WatermarkEntry[] = coalesce([
 ]);
 
 const workspaceEntries: WatermarkEntry[] = [
-	...baseEntries,
+	openChat,
+	gotoFile,
+	findInFiles,
+	toggleTerminal,
 ];
 
 const otherEntries: WatermarkEntry[] = [
@@ -247,7 +250,7 @@ export class EditorGroupWatermark extends Disposable {
 
 		const entries = this.filterEntries(this.workbenchState !== WorkbenchState.EMPTY ? workspaceEntries : emptyWindowEntries);
 		if (entries.length < EditorGroupWatermark.MINIMUM_ENTRIES) {
-			const additionalEntries = this.filterEntries(otherEntries);
+			const additionalEntries = this.filterEntries(otherEntries).filter(entry => !entries.includes(entry));
 			shuffle(additionalEntries);
 			entries.push(...additionalEntries.slice(0, EditorGroupWatermark.MINIMUM_ENTRIES - entries.length));
 		}

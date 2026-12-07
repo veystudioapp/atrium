@@ -31,6 +31,7 @@ import { IFilesConfigurationService } from '../../../services/filesConfiguration
 import { IDecorationsService } from '../../../services/decorations/common/decorations.js';
 import { ExplorerDecorationsProvider } from './views/explorerDecorationsProvider.js';
 import { IWorkingCopyFileService } from '../../../services/workingCopy/common/workingCopyFileService.js';
+import { IProjectsService } from '../../../services/projects/common/projects.js';
 
 export const UNDO_REDO_SOURCE = new UndoRedoSource();
 
@@ -76,10 +77,11 @@ export class ExplorerService implements IExplorerService {
 		@IFilesConfigurationService private readonly filesConfigurationService: IFilesConfigurationService,
 		@IDecorationsService private readonly decorationsService: IDecorationsService,
 		@IWorkingCopyFileService workingCopyFileService: IWorkingCopyFileService,
+		@IProjectsService projectsService: IProjectsService,
 	) {
 		this.config = this.configurationService.getValue('explorer');
 
-		this.model = new ExplorerModel(this.contextService, this.uriIdentityService, this.fileService, this.configurationService, this.filesConfigurationService);
+		this.model = new ExplorerModel(this.contextService, this.uriIdentityService, this.fileService, this.configurationService, this.filesConfigurationService, projectsService);
 		this.disposables.add(this.model);
 		this.disposables.add(workingCopyFileService.onWillRunWorkingCopyFileOperation(e => {
 			if (e.operation === FileOperation.MOVE && e.files.length > 1) {

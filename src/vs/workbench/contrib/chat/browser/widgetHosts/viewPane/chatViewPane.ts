@@ -102,6 +102,7 @@ import { IVoicePlaybackService } from '../../../common/voicePlaybackService.js';
 import { VOICE_AGENT_PROGRESS_SETTING } from '../../../common/voiceClient/voiceClientService.js';
 import { IWorkbenchEnvironmentService } from '../../../../../services/environment/common/environmentService.js';
 import { ILocalChatAvailabilityService } from '../../../common/localChatAvailability.js';
+import { IProjectsService } from '../../../../../services/projects/common/projects.js';
 
 interface IChatViewPaneState extends Partial<IChatModelInputState> {
 	/**
@@ -234,9 +235,13 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		@IAccountPolicyGateService private readonly accountPolicyGateService: IAccountPolicyGateService,
 		@IChatOpenDiagnosticsService private readonly chatOpenDiagnosticsService: IChatOpenDiagnosticsService,
 		@IAgentHostUntitledProvisionalSessionService private readonly provisionalSessionService: IAgentHostUntitledProvisionalSessionService,
+		@IProjectsService private readonly projectsService: IProjectsService,
 	) {
 		super(options, keybindingService2, contextMenuService, configurationService, contextKeyService, viewDescriptorService, instantiationService, openerService, themeService, hoverService);
 		this.element.classList.add('chat-viewpane-container');
+
+		// The title is that of the active project
+		this._register(runOnChange(this.projectsService.activeProject, () => this.updateTitle(this.title)));
 
 		// View state for the ViewPane is currently global per-provider basically,
 		// but some other strictly per-model state will require a separate memento.
@@ -1371,7 +1376,11 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 	private chatTitle: string | undefined;
 
 	override get singleViewPaneContainerTitle(): string | undefined {
-		return this.sessionsListTitleActive ? this.sessionsListTitle : super.singleViewPaneContainerTitle;
+		if (this.sessionsListTitleActive) {
+			return this.sessionsListTitle;
+		}
+		// Read while the super constructor runs too, before the service is set
+		return this.projectsService?.activeProject.get()?.name ?? super.singleViewPaneContainerTitle;
 	}
 
 	private get sessionsListTitle(): string {

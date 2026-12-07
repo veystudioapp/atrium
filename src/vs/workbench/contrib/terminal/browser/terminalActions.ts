@@ -42,6 +42,7 @@ import { ITerminalProfile, TerminalExitReason, TerminalIcon, TerminalLocation, T
 import { createProfileSchemaEnums } from '../../../../platform/terminal/common/terminalProfiles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
+import { IProjectsService } from '../../../services/projects/common/projects.js';
 import { PICK_WORKSPACE_FOLDER_COMMAND_ID } from '../../../browser/actions/workspaceCommands.js';
 import { CLOSE_EDITOR_COMMAND_ID } from '../../../browser/parts/editor/editorCommands.js';
 import { IConfigurationResolverService } from '../../../services/configurationResolver/common/configurationResolver.js';
@@ -1738,6 +1739,7 @@ export function refreshTerminalActions(detectedProfiles: ITerminalProfile[]): ID
 			const c = getTerminalServices(accessor);
 			const workspaceContextService = accessor.get(IWorkspaceContextService);
 			const commandService = accessor.get(ICommandService);
+			const projectsService = accessor.get(IProjectsService);
 
 			let event: MouseEvent | PointerEvent | KeyboardEvent | undefined;
 			let options: ICreateTerminalOptions | undefined;
@@ -1776,7 +1778,11 @@ export function refreshTerminalActions(detectedProfiles: ITerminalProfile[]): ID
 			}
 
 			const folders = workspaceContextService.getWorkspace().folders;
-			if (folders.length > 1) {
+			const activeProject = projectsService.activeProject.get();
+			if (folders.length > 1 && activeProject) {
+				// multi-root workspace, start in the active project
+				cwd = activeProject.uri;
+			} else if (folders.length > 1) {
 				// multi-root workspace, create root picker
 				const options: IPickOptions<IQuickPickItem> = {
 					placeHolder: localize('workbench.action.terminal.newWorkspacePlaceholder', "Select current working directory for new terminal")

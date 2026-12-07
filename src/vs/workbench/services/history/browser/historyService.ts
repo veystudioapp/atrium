@@ -36,6 +36,7 @@ import { ILifecycleService, LifecyclePhase } from '../../lifecycle/common/lifecy
 import { ILogService, LogLevel } from '../../../../platform/log/common/log.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { indexOfPath } from '../../../../base/common/extpath.js';
+import { IProjectsService } from '../../projects/common/projects.js';
 
 interface ISerializedEditorHistoryEntry {
 	readonly editor: Omit<IResourceEditorInput, 'resource'> & { resource: string };
@@ -99,7 +100,8 @@ export class HistoryService extends Disposable implements IHistoryService {
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
 		@ILogService private readonly logService: ILogService,
-		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService
+		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
+		@IProjectsService private readonly projectsService: IProjectsService,
 	) {
 		super();
 
@@ -1834,7 +1836,13 @@ export class HistoryService extends Disposable implements IHistoryService {
 			return undefined;
 		}
 
-		// Multiple folders: find the last active one
+		// Multiple folders: the active project, if it matches
+		const activeProject = this.projectsService.activeProject.get()?.uri;
+		if (activeProject && (!schemeFilter || activeProject.scheme === schemeFilter) && (!authorityFilter || activeProject.authority === authorityFilter)) {
+			return activeProject;
+		}
+
+		// Otherwise find the last active one
 		for (const input of this.getHistory()) {
 			if (isEditorInput(input)) {
 				continue;

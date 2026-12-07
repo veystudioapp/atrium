@@ -845,9 +845,9 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		return DOM.getLargestChildWidth(parentNode, childNodes);
 	}
 
-	/** Whether the tree shows the single folder's contents without its root: in a folder window. */
+	/** Whether the tree shows the single folder's contents without its root: in a folder window, or for the one project it shows. */
 	private showsSingleFolder(): boolean {
-		return this.contextService.getWorkbenchState() === WorkbenchState.FOLDER;
+		return this.contextService.getWorkbenchState() !== WorkbenchState.EMPTY && this.explorerService.roots.length === 1;
 	}
 
 	setTreeInput(): Promise<void> {
