@@ -11,7 +11,7 @@ import { filter, gzip, azureStorage } from '../lib/gulp/facade.ts';
 import mime from 'mime';
 import { ClientAssertionCredential } from '@azure/identity';
 import { VinylStat } from '../lib/util.ts';
-import { getWebCdnConfiguration, validateMobileWebCdnIdentity } from './web/cdnConfiguration.ts';
+import { getWebCdnConfiguration } from './web/cdnConfiguration.ts';
 
 const commit = process.env['BUILD_SOURCEVERSION'];
 const credential = new ClientAssertionCredential(process.env['AZURE_TENANT_ID']!, process.env['AZURE_CLIENT_ID']!, () => Promise.resolve(process.env['AZURE_ID_TOKEN']!));
@@ -77,9 +77,6 @@ function wait(stream: NodeJS.ReadableStream): Promise<void> {
 
 async function main(): Promise<void> {
 	const configuration = getWebCdnConfiguration(process.argv.slice(2), process.env.VSCODE_QUALITY, commit);
-	if (configuration.mobile) {
-		await validateMobileWebCdnIdentity(configuration.source, process.env.VSCODE_QUALITY!, commit!);
-	}
 	const files: string[] = [];
 	const options = (compressed: boolean) => ({
 		account: process.env.AZURE_STORAGE_ACCOUNT,

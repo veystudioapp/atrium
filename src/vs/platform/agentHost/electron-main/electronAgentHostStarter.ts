@@ -7,7 +7,6 @@ import { DeferredPromise } from '../../../base/common/async.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
 import { toErrorMessage } from '../../../base/common/errorMessage.js';
-import { Iterable } from '../../../base/common/iterator.js';
 import { isMacintosh, isWindows } from '../../../base/common/platform.js';
 import { app, BrowserWindow, IpcMainEvent, net, powerMonitor, systemPreferences, WebContents } from 'electron';
 import { validatedIpcMain } from '../../../base/parts/ipc/electron-main/ipcMain.js';
@@ -24,7 +23,6 @@ import { getResolvedShellEnv } from '../../shell/node/shellEnv.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../telemetry/common/telemetryUtils.js';
 import { UtilityProcess } from '../../utilityProcess/electron-main/utilityProcess.js';
-import { IWindowsMainService } from '../../windows/electron-main/windows.js';
 import { AgentHostStartError, IAgentHostConnection, IAgentHostShutdownRequest, IAgentHostStarter, IAgentHostStartRequest, isFatalAgentHostStartError, toFatalAgentHostStartError } from '../common/agent.js';
 import { AgentHostOsSessionEnd, AgentHostProcessExitDiagnosticsCollector, IAgentHostExitContext, IAgentHostProcessMemorySample, isAgentHostDiagnosticsMarker } from '../common/agentHostProcessExit.js';
 import { buildAgentHostTelemetryIdEnv, IAgentHostForwardedTelemetryIds } from '../common/agentHostTelemetryEnv.js';
@@ -80,7 +78,6 @@ export class ElectronAgentHostStarter extends Disposable implements IAgentHostSt
 		@ILifecycleMainService private readonly _lifecycleMainService: ILifecycleMainService,
 		@ILogService private readonly _logService: ILogService,
 		@ITelemetryService private readonly _telemetryService: ITelemetryService,
-		@IWindowsMainService private readonly _windowsMainService: IWindowsMainService,
 	) {
 		super();
 
@@ -360,15 +357,10 @@ export class ElectronAgentHostStarter extends Disposable implements IAgentHostSt
 			quitRequested: this._lifecycleMainService.quitRequested,
 			lifecyclePhase: this._lifecycleMainService.phase,
 			windowCount: BrowserWindow.getAllWindows().length,
-			agentsWindowConnected: this._isAgentsWindowConnected(),
+			agentsWindowConnected: false,
 			osSessionEnd: this._osSessionEnd?.reason ?? 'none',
 			...(this._osSessionEnd ? { msSinceOsSessionEnd: Math.max(0, exitTime - this._osSessionEnd.time) } : {}),
 		};
-	}
-
-	/** Whether an Agents window that requested a connection to the agent host is still open. */
-	private _isAgentsWindowConnected(): boolean {
-		return Iterable.some(this._windowSenders.values(), sender => !sender.isDestroyed() && !!this._windowsMainService.getWindowByWebContents(sender)?.config?.isSessionsWindow);
 	}
 
 	private async _resolveShellEnv(): Promise<typeof process.env> {

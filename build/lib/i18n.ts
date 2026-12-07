@@ -411,7 +411,6 @@ export function getResource(sourceFile: string): Resource {
 	} else if (/^vs\/server/.test(sourceFile)) {
 		return { name: 'vs/server', project: serverProject };
 	} else if (sessionsHome) {
-		// The shared sessions code moved here from vs/sessions; its strings stay in the Agents window's project.
 		return { name: sessionsHome, project: sessionsProject };
 	} else if (/^vs\/workbench\/contrib/.test(sourceFile)) {
 		resource = sourceFile.split('/', 4).join('/');
@@ -421,11 +420,6 @@ export function getResource(sourceFile: string): Resource {
 		return { name: resource, project: workbenchProject };
 	} else if (/^vs\/workbench/.test(sourceFile)) {
 		return { name: 'vs/workbench', project: workbenchProject };
-	} else if (/^vs\/sessions\/contrib/.test(sourceFile)) {
-		resource = sourceFile.split('/', 4).join('/');
-		return { name: resource, project: sessionsProject };
-	} else if (/^vs\/sessions/.test(sourceFile)) {
-		return { name: 'vs/sessions', project: sessionsProject };
 	}
 
 	throw new Error(`Could not identify the XLF bundle for ${sourceFile}`);

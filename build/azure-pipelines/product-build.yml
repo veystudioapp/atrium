@@ -646,16 +646,6 @@ extends:
                 VSCODE_POOL_NAME: ${{ variables.VSCODE_UBUNTU_POOL }}
                 VSCODE_PRIVILEGED_CONNECTIONS: ${{ variables.VSCODE_PRIVILEGED_CONNECTIONS }}
 
-      - ${{ if eq(parameters.VSCODE_BUILD_WEB_MOBILE, true) }}:
-        - stage: Mobile
-          dependsOn: []
-          jobs:
-            - template: build/azure-pipelines/web/product-build-web.yml@self
-              parameters:
-                VSCODE_POOL_NAME: ${{ variables.VSCODE_UBUNTU_POOL }}
-                mobile: true
-                VSCODE_PRIVILEGED_CONNECTIONS: ${{ variables.VSCODE_PRIVILEGED_CONNECTIONS }}
-
       - ${{ if eq(variables['VSCODE_PUBLISH'], true) }}:
         - stage: Publish
           dependsOn: []
