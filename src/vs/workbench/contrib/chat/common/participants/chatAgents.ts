@@ -399,20 +399,14 @@ export class ChatAgentService extends Disposable implements IChatAgentService {
 			throw new Error(`Agent already has implementation: ${JSON.stringify(id)}`);
 		}
 
-		if (entry.data.isDefault) {
-			this._hasDefaultAgent.set(true);
-		}
-
 		entry.impl = agentImpl;
+		this._updateChatEnabled();
 		this._onDidChangeAgents.fire(new MergedChatAgent(entry.data, agentImpl));
 
 		return toDisposable(() => {
 			entry.impl = undefined;
+			this._updateChatEnabled();
 			this._onDidChangeAgents.fire(undefined);
-
-			if (entry.data.isDefault) {
-				this._hasDefaultAgent.set(Iterable.some(this._agents.values(), agent => agent.data.isDefault && !!agent.impl));
-			}
 		});
 	}
 
@@ -420,12 +414,22 @@ export class ChatAgentService extends Disposable implements IChatAgentService {
 		data.isDynamic = true;
 		const agent = { data, impl: agentImpl };
 		this._agents.set(data.id, agent);
+		this._updateChatEnabled();
 		this._onDidChangeAgents.fire(new MergedChatAgent(data, agentImpl));
 
 		return toDisposable(() => {
 			this._agents.delete(data.id);
+			this._updateChatEnabled();
 			this._onDidChangeAgents.fire(undefined);
 		});
+	}
+
+	/**
+	 * Chat is enabled while a default participant, or a built-in dynamic agent such as
+	 * the agent host's, has an implementation. This build ships no default participant.
+	 */
+	private _updateChatEnabled(): void {
+		this._hasDefaultAgent.set(Iterable.some(this._agents.values(), agent => !!agent.impl && (!!agent.data.isDefault || (!!agent.data.isCore && !!agent.data.isDynamic))));
 	}
 
 	private _agentCompletionProviders = new Map<string, (query: string, token: CancellationToken) => Promise<IChatAgentCompletionItem[]>>();

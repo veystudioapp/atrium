@@ -72,7 +72,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				localize('chat.viewSessions.openChatIn.chatArea', "Open the chat of a session in the chat area beside the Chat view, which then shows only its sessions. Applies while {0} is `sideBySide`.", '`#chat.viewSessions.orientation#`'),
 				localize('chat.viewSessions.openChatIn.editorArea', "Open the chat of a session as an editor in the editor area, also from a session link. A chat that is already open is revealed instead of opened again. In VS Code Insiders, new chats also open as editors, and the Chat view shows only its sessions."),
 			],
-			default: ChatViewSessionsOpenChatIn.ChatPanel,
+			default: ChatViewSessionsOpenChatIn.EditorArea,
 			tags: ['experimental'],
 			experiment: { mode: 'startup' },
 			markdownDescription: localize('chat.viewSessions.openChatIn', "Controls where the chat of a session opens when it is selected in the sessions of the Chat view."),
@@ -234,7 +234,7 @@ export class ChatViewOpenInChatPartContribution extends Disposable implements IW
 			return;
 		}
 
-		const openChatIn = observableConfigValue<string>(ChatConfiguration.ChatViewSessionsOpenChatIn, ChatViewSessionsOpenChatIn.ChatPanel, configurationService);
+		const openChatIn = observableConfigValue<string>(ChatConfiguration.ChatViewSessionsOpenChatIn, ChatViewSessionsOpenChatIn.EditorArea, configurationService);
 		const orientation = observableConfigValue<unknown>(ChatConfiguration.ChatViewSessionsOrientation, 'sideBySide', configurationService);
 		// Side by side as configured, also in Agents mode: entering or leaving the mode does not change the layout
 		const sideBySide = derived(this, reader => orientation.read(reader) !== 'stacked');
