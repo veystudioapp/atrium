@@ -659,23 +659,6 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
 		return this._extensionUnificationEnabled && identifier.id.toLowerCase() === this._completionsExtensionId;
 	}
 
-	/**
-	 * Returns the given extensions and the installed extensions that depend on them, directly or transitively, as
-	 * their {@link EnablementState.DisabledByExtensionDependency} state follows the state of their dependencies.
-	 */
-	private _withDependents(extensions: IExtension[]): IExtension[] {
-		const result = [...extensions];
-		for (let i = 0; i < result.length; i++) {
-			const extension = result[i];
-			for (const dependent of this.extensionsManager.extensions) {
-				if (!result.includes(dependent) && dependent.manifest.extensionDependencies?.some(id => areSameExtensions({ id }, extension.identifier))) {
-					result.push(dependent);
-				}
-			}
-		}
-		return result;
-	}
-
 	private _enableExtension(identifier: IExtensionIdentifier): Promise<boolean> {
 		this._removeFromWorkspaceDisabledExtensions(identifier);
 		this._removeFromWorkspaceEnabledExtensions(identifier);

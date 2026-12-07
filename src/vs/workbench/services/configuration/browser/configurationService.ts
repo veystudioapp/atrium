@@ -1562,7 +1562,6 @@ export class ConfigurationDefaultOverridesContribution extends Disposable implem
 		@IWorkbenchAssignmentService private readonly workbenchAssignmentService: IWorkbenchAssignmentService,
 		@IExtensionService private readonly extensionService: IExtensionService,
 		@IConfigurationService private readonly configurationService: WorkspaceService,
-		@IWorkbenchEnvironmentService private readonly environmentService: IWorkbenchEnvironmentService,
 		@ILogService private readonly logService: ILogService,
 		@IExperimentalSettingsService private readonly experimentalSettingsService: IExperimentalSettingsService
 	) {
