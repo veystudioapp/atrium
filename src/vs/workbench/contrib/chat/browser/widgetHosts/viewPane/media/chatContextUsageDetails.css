@@ -240,3 +240,67 @@
 	width: 100%;
 	justify-content: center;
 }
+
+/* What fills the window, row by row, as `/context` lists it */
+.chat-context-usage-details .context-breakdown {
+	display: flex;
+	flex-direction: column;
+	width: 260px;
+	font-size: var(--vscode-fontSize-label1);
+}
+
+.chat-context-usage-details .context-breakdown-summary {
+	padding-bottom: var(--vscode-spacing-size80);
+	margin-bottom: var(--vscode-spacing-size60);
+	border-bottom: var(--vscode-strokeThickness) solid var(--vscode-widget-border, var(--vscode-editorWidget-border));
+	color: var(--vscode-descriptionForeground);
+	font-size: var(--vscode-fontSize-label2);
+	line-height: 1.5;
+}
+
+.chat-context-usage-details .context-breakdown-rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--vscode-spacing-size40);
+}
+
+.chat-context-usage-details .context-breakdown-row {
+	display: flex;
+	align-items: center;
+	gap: var(--vscode-spacing-size80);
+}
+
+.chat-context-usage-details .context-breakdown-swatch {
+	width: 8px;
+	height: 8px;
+	flex-shrink: 0;
+	border-radius: var(--vscode-cornerRadius-xSmall);
+}
+
+.chat-context-usage-details .context-breakdown-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chat-context-usage-details .context-breakdown-row.deferred .context-breakdown-name {
+	color: var(--vscode-descriptionForeground);
+}
+
+.chat-context-usage-details .context-breakdown-tokens {
+	flex-shrink: 0;
+	font-family: var(--monaco-monospace-font);
+	font-size: var(--vscode-fontSize-label2);
+	color: var(--vscode-descriptionForeground);
+}
+
+.chat-context-usage-details .context-breakdown-hint {
+	padding-top: var(--vscode-spacing-size80);
+	margin-top: var(--vscode-spacing-size60);
+	border-top: var(--vscode-strokeThickness) solid var(--vscode-widget-border, var(--vscode-editorWidget-border));
+	color: var(--vscode-descriptionForeground);
+	font-size: var(--vscode-fontSize-label2);
+	line-height: 1.5;
+}

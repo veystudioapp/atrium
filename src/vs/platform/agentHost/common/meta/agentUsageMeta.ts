@@ -7,7 +7,8 @@ import type { SessionState, UsageInfo } from '../state/protocol/state.js';
 import { LOCAL_MODEL_META_KEY } from '../localModel.js';
 import { hasAgentMetadata } from './metadata.js';
 import { readUsageInfoMeta as readVSCodeUsage, type UsageInfoMeta as VSCodeUsage } from './vscode/agentUsageMeta.js';
-import { readCopilotContextUsage, readCopilotUsageDetail } from './copilotd/copilotdMetadataReader.js';
+import { readCopilotContextUsage, readCopilotUsageDetail, type IAgentContextUsageCategory } from './copilotd/copilotdMetadataReader.js';
+export type { IAgentContextUsageCategory } from './copilotd/copilotdMetadataReader.js';
 
 export { compactAutoModeResolved, compactContextAttribution, createLocalModelTurnExecutionMeta, isAiCreditsStatus, readChatUsage, readLocalModelTurnExecution, withChatUsage, type AiCreditsStatus, type IAgentChatUsage } from './vscode/agentUsageMeta.js';
 
@@ -41,6 +42,10 @@ export interface IAgentContextUsage {
 	readonly conversationTokens?: number;
 	readonly systemTokens?: number;
 	readonly toolDefinitionsTokens?: number;
+	/** Whether {@link tokenLimit} is the point the conversation is compacted at, rather than the whole window. */
+	readonly autoCompact?: boolean;
+	/** What fills the window, row by row, in the agent's own words. */
+	readonly categories?: readonly IAgentContextUsageCategory[];
 }
 
 const vscodeUsageKeys = ['cost', 'autoModeResolved', 'modelRouted', 'modelRouterUnrouted', 'copilotUsage', 'quotaSnapshots', 'contextAttribution', 'turnTokenTotals', 'directTurnTokenTotals', 'directCopilotUsage', 'vscode.modelCall', LOCAL_MODEL_META_KEY] as const;

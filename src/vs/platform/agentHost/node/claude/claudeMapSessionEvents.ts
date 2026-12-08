@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelUsage, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { URI } from '../../../../base/common/uri.js';
 import { LogLevel, type ILogService } from '../../../log/common/log.js';
 import type { AgentSignal } from '../../common/agent.js';
@@ -15,6 +15,7 @@ import type { SubagentRegistry } from './claudeSubagentRegistry.js';
 import { stripClientToolNamePrefix, hasClientToolNamePrefix } from './clientTools/claudeClientToolMcpServer.js';
 import { buildClaudeToolMeta, getClaudePastTenseMessage, getClaudeToolDisplayName, isClaudeFileEditTool } from './claudeToolDisplay.js';
 import { claudeToolDenialCode } from './claudeToolDenial.js';
+import { claudeCompactingActivity, claudeCompactionPart, formatClaudeCompaction, formatClaudeCompactionFailure, readClaudeCompaction } from './claudeCompaction.js';
 import { ClaudeToolCallRegistry } from './claudeToolCallRegistry.js';
 import { ToolCallConfirmationReason, ToolCallContributorKind, type StringOrMarkdown } from '../../common/state/protocol/state.js';
 import type { SessionClientToolsModel } from './clientTools/claudeSessionClientToolsModel.js';
@@ -76,6 +77,12 @@ export class ClaudeMapperState {
 	 * like {@link _completedFileEdits}. Keyed by SDK `tool_use_id`.
 	 */
 	private readonly _retainedTerminalOutputs = new Map<string, ToolResultTerminalContent>();
+
+	/** Whether the CLI said it is compacting and has not yet said it stopped, so the activity it set can be cleared. */
+	compacting = false;
+
+	/** The model the main conversation (not a subagent) last answered with, so the turn reports it rather than a helper model. */
+	mainModel: string | undefined;
 
 	/**
 	 * Reset per-message state. Called on `message_start`. Cross-message
@@ -274,8 +281,11 @@ export function mapSDKMessageToAgentSignals(
 				registry,
 			);
 		case 'result':
-			return mapResult(message, chat, turnId, turnDuration, state, logService, registry);
+			return [...endCompacting(chat, state), ...mapResult(message, chat, turnId, turnDuration, state, logService, registry)];
 		case 'assistant':
+			if (message.parent_tool_use_id === null && message.message.model) {
+				state.mainModel = message.message.model;
+			}
 			return tagWithParent(
 				mapAssistantCanonical(message, chat, turnId, state, message.parent_tool_use_id, registry, clientTools),
 				chat,
@@ -292,10 +302,51 @@ export function mapSDKMessageToAgentSignals(
 		default:
 			// Phase 12 step 7 — system subtypes for subagent task discrimination.
 			if (message.type === 'system') {
+				if (message.subtype === 'status') {
+					return mapCompactionStatus(message, chat, turnId, state);
+				}
+				if (message.subtype === 'compact_boundary') {
+					const compaction = readClaudeCompaction(message);
+					return compaction ? [compactionNotice(chat, turnId, formatClaudeCompaction(compaction))] : [];
+				}
 				return mapSubagentSystemMessage(message, chat, registry);
 			}
 			return [];
 	}
+}
+
+/**
+ * The CLI's compaction spinner: it reports `status: 'compacting'` while it summarizes the conversation, then a status
+ * without it, which says whether that worked. There is no progress to report in between, since compaction is one
+ * summarization call, so it shows as the chat's activity until it ends. The size either side arrives separately, as the
+ * `compact_boundary` message.
+ */
+function mapCompactionStatus(message: Extract<SDKMessage, { type: 'system'; subtype: 'status' }>, chat: URI, turnId: string, state: ClaudeMapperState): AgentSignal[] {
+	if (message.status === 'compacting') {
+		if (state.compacting) {
+			return [];
+		}
+		state.compacting = true;
+		return [{ kind: 'action', resource: chat, action: { type: ActionType.ChatActivityChanged, activity: claudeCompactingActivity() } }];
+	}
+	const signals = endCompacting(chat, state);
+	if (message.compact_result === 'failed') {
+		signals.push(compactionNotice(chat, turnId, formatClaudeCompactionFailure(message.compact_error), true));
+	}
+	return signals;
+}
+
+/** Clears the compacting activity, if the CLI set it and never said it stopped. */
+function endCompacting(chat: URI, state: ClaudeMapperState): AgentSignal[] {
+	if (!state.compacting) {
+		return [];
+	}
+	state.compacting = false;
+	return [{ kind: 'action', resource: chat, action: { type: ActionType.ChatActivityChanged, activity: undefined } }];
+}
+
+function compactionNotice(chat: URI, turnId: string, content: string, failed = false): AgentSignal {
+	return { kind: 'action', resource: chat, action: { type: ActionType.ChatResponsePart, turnId, part: claudeCompactionPart(content, failed) } };
 }
 
 /**
@@ -470,6 +521,27 @@ function isToolResultTextBlock(block: unknown): block is { type: 'text'; text: s
 	return candidate.type === 'text' && typeof candidate.text === 'string';
 }
 
+/**
+ * The model to report a turn under. `modelUsage` is keyed by model and also counts the CLI's helper calls (Haiku for
+ * titles, summaries and the like), in no set order: so prefer the model the conversation answered with, and otherwise
+ * the one that cost the most, which is the model that did the turn's work.
+ */
+function pickTurnModel(modelUsage: Record<string, ModelUsage>, mainModel: string | undefined): string | undefined {
+	if (mainModel && modelUsage[mainModel]) {
+		return mainModel;
+	}
+	let picked: string | undefined;
+	let pickedCost = -1;
+	for (const [model, usage] of Object.entries(modelUsage)) {
+		const cost = usage.costUSD || usage.inputTokens + usage.cacheReadInputTokens + usage.cacheCreationInputTokens + usage.outputTokens;
+		if (cost > pickedCost) {
+			picked = model;
+			pickedCost = cost;
+		}
+	}
+	return picked;
+}
+
 function mapResult(
 	message: Extract<SDKMessage, { type: 'result' }>,
 	session: URI,
@@ -481,10 +553,7 @@ function mapResult(
 ): AgentSignal[] {
 	const signals: AgentSignal[] = [];
 	if (message.subtype === 'success') {
-		// `modelUsage` is keyed by model name; pick the first key as the
-		// reported model. Phase 6 turns are single-model; multi-model
-		// attribution is a Phase 7+ concern.
-		const modelKey = Object.keys(message.modelUsage)[0];
+		const modelKey = pickTurnModel(message.modelUsage, state.mainModel);
 		// Anthropic counts cache reads and writes apart from `input_tokens`; the turn's totals count every prompt token as
 		// input, with those read from the cache as its cached share, as other providers report them
 		const promptTokens = message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0);
@@ -591,6 +660,9 @@ function mapStreamEvent(
 	switch (event.type) {
 		case 'message_start':
 			state.resetMessage(event.message.id);
+			if (parentToolUseId === null && event.message.model) {
+				state.mainModel = event.message.model;
+			}
 			return [];
 
 		case 'content_block_start': {

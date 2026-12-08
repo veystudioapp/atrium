@@ -27,6 +27,7 @@ import { readToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
 import { formatGenericToolInput } from '../../common/streamingToolCallDisplay.js';
 import { buildClaudeToolMeta, getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolDisplayName, getClaudeToolInputString } from './claudeToolDisplay.js';
 import { hasClientToolNamePrefix, stripClientToolNamePrefix } from './clientTools/claudeClientToolMcpServer.js';
+import { claudeCompactionPart, formatClaudeCompaction, readClaudeCompaction } from './claudeCompaction.js';
 
 /**
  * Phase 13 — replay mapper. Reduces a flat `SessionMessage[]` (the SDK's
@@ -188,7 +189,8 @@ function parseSystemMessage(msg: SessionMessage, timestamp: string | undefined):
 	if (subtype === undefined || !ALLOWED_SYSTEM_SUBTYPES.has(subtype)) {
 		return undefined;
 	}
-	const text = readSystemText(msg.message) ?? `[${subtype}]`;
+	const compaction = subtype === 'compact_boundary' ? readClaudeCompaction(msg.message) : undefined;
+	const text = compaction ? formatClaudeCompaction(compaction) : readSystemText(msg.message) ?? `[${subtype}]`;
 	return { kind: 'system-notification', uuid: msg.uuid, subtype, text, timestamp };
 }
 
@@ -308,10 +310,9 @@ class ReplayBuilder {
 					// System notification before any user message — drop. Without an active turn there's nowhere to attach.
 					return;
 				}
-				this._active.responseParts.push({
-					kind: ResponsePartKind.SystemNotification,
-					content: msg.text,
-				});
+				this._active.responseParts.push(msg.subtype === 'compact_boundary'
+					? claudeCompactionPart(msg.text)
+					: { kind: ResponsePartKind.SystemNotification, content: msg.text });
 				if (msg.timestamp) {
 					this._active.lastResponseAt = msg.timestamp;
 				}

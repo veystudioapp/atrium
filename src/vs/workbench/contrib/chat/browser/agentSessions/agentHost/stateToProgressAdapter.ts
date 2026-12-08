@@ -858,6 +858,12 @@ export function systemNotificationToChatPart(content: StringOrMarkdown | undefin
 				keepVisibleWhenCollapsed: true,
 				mute: { commandId: AGENT_HOST_DISABLE_HOOK_WARNINGS_COMMAND_ID, tooltip: localize('agentHost.hookFailed.disable', "Disable Hook Warnings") },
 			} : undefined;
+		case AgentSystemNotificationKind.Compaction:
+			if (meta.severity === AgentSystemNotificationSeverity.Warning) {
+				return { kind: 'warning', content: new MarkdownString(escapeHostText(markdown.value)), keepVisibleWhenCollapsed: true };
+			}
+			// A rule across the conversation rather than a step: everything above it is now known to the model only as a summary.
+			return { kind: 'systemNotification', content: markdown, icon: Codicon.archive, presentation: 'workspaceTransition', alwaysVisible: true, accessibilityLabel: markdown.value };
 		case AgentSystemNotificationKind.ModelRouterDecisionDetail:
 			// Part of the decision's own content, so it stays out of the completed-steps disclosure.
 			return { kind: 'systemNotification', content: markdown, icon: Codicon.listUnordered, collapsible: true, alwaysVisible: true };
@@ -1230,7 +1236,14 @@ export function usageInfoToChatUsage(usage: UsageInfo | undefined, modelDisplayN
 			model: modelDisplayNameResolver?.(total.model) ?? total.model,
 		})),
 		...(latestModelCall ? { latestModelCall } : {}),
-		...(contextUsage ? { contextUsage: { currentTokens: contextUsage.currentTokens, tokenLimit: contextUsage.tokenLimit } } : {}),
+		...(contextUsage ? {
+			contextUsage: {
+				currentTokens: contextUsage.currentTokens,
+				tokenLimit: contextUsage.tokenLimit,
+				...(contextUsage.autoCompact !== undefined ? { autoCompact: contextUsage.autoCompact } : {}),
+				...(contextUsage.categories ? { categories: contextUsage.categories } : {}),
+			},
+		} : {}),
 	};
 }
 

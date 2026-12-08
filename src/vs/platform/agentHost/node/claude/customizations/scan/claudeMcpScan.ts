@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { URI } from '../../../../../../base/common/uri.js';
+import { localize } from '../../../../../../nls.js';
 import { IFileService } from '../../../../../files/common/files.js';
 import { makeMcpServerCustomization, readJsonFile } from '../../../../../agentPlugins/common/pluginParsers.js';
 import { McpServerStatus, type McpServerCustomization, type McpServerState } from '../../../../common/state/protocol/channels-session/state.js';
@@ -75,16 +76,22 @@ export async function scanClaudeMcpServers(
 }
 
 /**
- * Maps an SDK MCP connection status onto the protocol MCP state. Precise
- * `Error` / `AuthRequired` states (which carry extra payload) are deferred;
- * anything not clearly `connected` / `disabled` reports as `Starting`.
+ * Maps an SDK MCP connection status onto the protocol MCP state. Only
+ * `pending` reports as `Starting`: a server that failed, or that waits for a
+ * login the user has to do in Claude Code, will not start by itself, and
+ * reporting it as starting would keep the "Starting MCP servers" hint up on
+ * every turn that is slow to answer (a `/compact`, say).
  */
-export function deriveMcpState(status: string): McpServerState {
-	switch (status) {
+export function deriveMcpState(server: { readonly status: string; readonly error?: string }): McpServerState {
+	switch (server.status) {
 		case 'connected':
 			return { kind: McpServerStatus.Ready };
 		case 'disabled':
 			return { kind: McpServerStatus.Stopped };
+		case 'failed':
+			return { kind: McpServerStatus.Error, error: { errorType: 'failed', message: server.error || localize('claudeMcp.failed', "The MCP server failed to start.") } };
+		case 'needs-auth':
+			return { kind: McpServerStatus.Error, error: { errorType: 'needs-auth', message: localize('claudeMcp.needsAuth', "The MCP server needs you to sign in. Run /mcp in Claude Code to authenticate.") } };
 		default:
 			return { kind: McpServerStatus.Starting };
 	}

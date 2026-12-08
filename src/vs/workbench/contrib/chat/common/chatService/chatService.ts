@@ -173,8 +173,23 @@ export interface IChatUsageModelTotal {
 	readonly outputTokens: number;
 }
 
+/** One row of what fills the context window, as the agent names it. */
+export interface IChatContextUsageCategory {
+	readonly id?: string;
+	readonly name: string;
+	readonly tokens: number;
+	/** `used`, `buffer`, or `deferred` for tool schemas that are listed but not loaded. */
+	readonly kind?: string;
+}
+
 export interface IChatUsage {
-	readonly contextUsage?: { readonly currentTokens: number; readonly tokenLimit: number };
+	readonly contextUsage?: {
+		readonly currentTokens: number;
+		readonly tokenLimit: number;
+		/** Whether `tokenLimit` is where the conversation gets compacted, rather than the whole window. */
+		readonly autoCompact?: boolean;
+		readonly categories?: readonly IChatContextUsageCategory[];
+	};
 	/** Optional latest-call diagnostics; costs here must not be added as turn totals. */
 	latestModelCall?: {
 		readonly cost?: number;

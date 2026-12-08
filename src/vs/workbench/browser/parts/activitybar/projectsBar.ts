@@ -59,6 +59,11 @@ function getProjectLabel(name: string, activity: IProjectActivity | undefined): 
 			? localize('projectNeedsInputOne', "{0} - 1 chat needs you", name)
 			: localize('projectNeedsInput', "{0} - {1} chats need you", name, activity.count);
 	}
+	if (activity.kind === ProjectActivityKind.Unread) {
+		return activity.count === 1
+			? localize('projectUnreadOne', "{0} - 1 unread chat", name)
+			: localize('projectUnread', "{0} - {1} unread chats", name, activity.count);
+	}
 	return activity.count === 1
 		? localize('projectRunningOne', "{0} - 1 chat running", name)
 		: localize('projectRunning', "{0} - {1} chats running", name, activity.count);
@@ -265,15 +270,23 @@ export class ProjectsBar extends Disposable {
 		await this.workspaceEditingService.updateFolders(0, folders.length, reordered);
 	}
 
-	/** A count over the avatar's corner for the chats waiting on the user, else a ring turning around it while one runs. */
+	/**
+	 * A count over the avatar's corner for the chats waiting on the user, else a ring turning around it while one runs.
+	 * A finished chat not read yet puts a dot in that corner, unless the count is there.
+	 */
 	private renderActivity(item: HTMLElement, activity: IProjectActivity | undefined): void {
 		if (!activity) {
 			return;
 		}
 		if (activity.kind === ProjectActivityKind.NeedsInput) {
 			append(item, $('.project-activity.needs-input', { 'aria-hidden': 'true' })).textContent = activity.count > 9 ? '9+' : String(activity.count);
-		} else {
+			return;
+		}
+		if (activity.kind === ProjectActivityKind.Running) {
 			append(item, $('.project-activity-ring', { 'aria-hidden': 'true' }));
+		}
+		if (activity.unread > 0) {
+			append(item, $('.project-activity.unread', { 'aria-hidden': 'true' }));
 		}
 	}
 

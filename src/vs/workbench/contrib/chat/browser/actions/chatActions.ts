@@ -84,6 +84,7 @@ export const CHAT_CATEGORY = localize2('chat.category', 'Chat');
 export const MANAGE_AGENT_HOST_TOOL_APPROVALS_COMMAND_ID = '_chat.agentHost.manageToolApprovals';
 
 const COPILOT_CLI_AGENT_HOST_PROVIDER_ID = 'copilotcli';
+const CLAUDE_AGENT_HOST_PROVIDER_ID = 'claude';
 
 export const ACTION_ID_NEW_CHAT = `workbench.action.chat.newChat`;
 export const ACTION_ID_NEW_EDIT_SESSION = `workbench.action.chat.newEditSession`;
@@ -1323,7 +1324,10 @@ export function registerChatActions() {
 					group: 'navigation',
 					when: ContextKeyExpr.and(
 						ChatContextKeys.chatIsAgentHostSession,
-						ChatContextKeys.chatAgentHostProviderId.isEqualTo(COPILOT_CLI_AGENT_HOST_PROVIDER_ID)
+						ContextKeyExpr.or(
+							ChatContextKeys.chatAgentHostProviderId.isEqualTo(COPILOT_CLI_AGENT_HOST_PROVIDER_ID),
+							ChatContextKeys.chatAgentHostProviderId.isEqualTo(CLAUDE_AGENT_HOST_PROVIDER_ID),
+						)
 					),
 				},
 			});

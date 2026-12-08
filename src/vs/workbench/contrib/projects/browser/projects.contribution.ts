@@ -62,7 +62,7 @@ registerWorkbenchContribution2(ProjectSourceControlContribution.ID, ProjectSourc
 
 /**
  * Tells the projects what their chats are doing, for the badges of the projects bar: how many wait on the user, else
- * how many are running. A chat belongs to the project it works in, or to the one holding the repository of its worktree.
+ * how many are running, and how many finished and were not read yet. A chat belongs to the project it works in, or to the one holding the repository of its worktree.
  */
 class ProjectChatActivityContribution extends Disposable implements IWorkbenchContribution {
 
@@ -88,9 +88,13 @@ class ProjectChatActivityContribution extends Disposable implements IWorkbenchCo
 	private update(): void {
 		const extUri = this.uriIdentityService.extUri;
 		const projects = this.projectsService.projects.get();
-		const counts = new Map<string, { needsInput: number; running: number }>();
+		const counts = new Map<string, { needsInput: number; running: number; unread: number }>();
 		for (const session of this.agentSessionsService.model.sessions) {
-			if (session.isArchived() || (session.status !== AgentSessionStatus.NeedsInput && session.status !== AgentSessionStatus.InProgress)) {
+			if (session.isArchived()) {
+				continue;
+			}
+			const isActive = session.status === AgentSessionStatus.NeedsInput || session.status === AgentSessionStatus.InProgress;
+			if (!isActive && session.isRead()) {
 				continue;
 			}
 			const worktree = getAgentSessionWorktreeFolder(session);
@@ -99,11 +103,13 @@ class ProjectChatActivityContribution extends Disposable implements IWorkbenchCo
 				continue;
 			}
 			const key = project.uri.toString();
-			const count = counts.get(key) ?? { needsInput: 0, running: 0 };
+			const count = counts.get(key) ?? { needsInput: 0, running: 0, unread: 0 };
 			if (session.status === AgentSessionStatus.NeedsInput) {
 				count.needsInput++;
-			} else {
+			} else if (session.status === AgentSessionStatus.InProgress) {
 				count.running++;
+			} else {
+				count.unread++;
 			}
 			counts.set(key, count);
 		}
@@ -111,8 +117,10 @@ class ProjectChatActivityContribution extends Disposable implements IWorkbenchCo
 		const activities = new Map<string, IProjectActivity>();
 		for (const [key, count] of counts) {
 			activities.set(key, count.needsInput > 0
-				? { kind: ProjectActivityKind.NeedsInput, count: count.needsInput }
-				: { kind: ProjectActivityKind.Running, count: count.running });
+				? { kind: ProjectActivityKind.NeedsInput, count: count.needsInput, unread: count.unread }
+				: count.running > 0
+					? { kind: ProjectActivityKind.Running, count: count.running, unread: count.unread }
+					: { kind: ProjectActivityKind.Unread, count: count.unread, unread: count.unread });
 		}
 		this.projectsService.setActivities(activities);
 	}

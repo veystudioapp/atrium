@@ -404,7 +404,7 @@ export function buildDiscoveredCustomizations(
 			continue;
 		}
 		seenMcp.add(server.name);
-		servers.push({ ...server, state: deriveMcpState(sdkServer.status) });
+		servers.push({ ...server, state: deriveMcpState(sdkServer) });
 	}
 	for (const [name, sdkServer] of mcpByName) {
 		if (seenMcp.has(name) || pluginMcpNames.has(name)) {
@@ -423,7 +423,7 @@ export function buildDiscoveredCustomizations(
 		if (isHostInjectedMcpServerName(name)) {
 			continue;
 		}
-		servers.push({ ...createClaudeInternalMcpServerCustomization(name), state: deriveMcpState(sdkServer.status) });
+		servers.push({ ...createClaudeInternalMcpServerCustomization(name), state: deriveMcpState(sdkServer) });
 	}
 
 	// Native plugins were matched to the live SDK set at the top of this

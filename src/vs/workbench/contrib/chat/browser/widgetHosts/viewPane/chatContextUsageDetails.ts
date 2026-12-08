@@ -14,7 +14,7 @@ import { IInstantiationService } from '../../../../../../platform/instantiation/
 import { WorkbenchButtonBar } from '../../../../../../platform/actions/browser/buttonbar.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { getActionBarActions } from '../../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { formatCopilotCreditsLabel } from '../../../common/chatService/chatService.js';
+import { formatCopilotCreditsLabel, type IChatContextUsageCategory } from '../../../common/chatService/chatService.js';
 import type { IChatWidget } from '../../chat.js';
 
 const $ = dom.$;
@@ -35,6 +35,10 @@ export interface IChatContextUsageData {
 	outputBufferPercentage?: number;
 	promptTokenDetails?: readonly IChatContextUsagePromptTokenDetail[];
 	sessionCost?: number;
+	/** Whether `totalContextWindow` is where the conversation gets compacted, rather than the whole window. */
+	autoCompact?: boolean;
+	/** What fills the window, row by row, as the agent reports it. */
+	categories?: readonly IChatContextUsageCategory[];
 }
 
 /**
@@ -56,6 +60,9 @@ export class ChatContextUsageDetails extends Disposable {
 	private readonly tokenDetailsContainer: HTMLElement;
 	private readonly warningMessage: HTMLElement;
 	private readonly actionsSection: HTMLElement;
+	/** The sections of the generic layout, hidden when the agent lists what fills its window. */
+	private readonly standardSections: HTMLElement[];
+	private readonly breakdownSection: HTMLElement;
 
 	constructor(
 		private _chatWidget: IChatWidget | undefined,
@@ -67,6 +74,10 @@ export class ChatContextUsageDetails extends Disposable {
 		super();
 
 		this.domNode = $('.chat-context-usage-details');
+
+		// What fills the window, row by row, when the agent reports it (see `_renderBreakdown`)
+		this.breakdownSection = this.domNode.appendChild($('.context-breakdown'));
+		this.breakdownSection.style.display = 'none';
 
 		// Top-level header
 		const topHeader = this.domNode.appendChild($('div.header'));
@@ -111,6 +122,8 @@ export class ChatContextUsageDetails extends Disposable {
 		this.warningMessage = this.domNode.appendChild($('div.description'));
 		this.warningMessage.textContent = localize('qualityWarning', "Quality may decline as limit nears.");
 		this.warningMessage.style.display = 'none';
+
+		this.standardSections = [topHeader, this.sessionCostSection, header, this.quotaItem, this.tokenDetailsContainer, this.warningMessage];
 
 		// Actions section with button bar
 		this.actionsSection = this.domNode.appendChild($('.actions-section'));
@@ -163,6 +176,16 @@ export class ChatContextUsageDetails extends Disposable {
 	}
 
 	private _render(data: IChatContextUsageData): void {
+		const breakdown = data.categories?.length ? data.categories : undefined;
+		this.breakdownSection.style.display = breakdown ? '' : 'none';
+		for (const section of this.standardSections) {
+			section.style.display = breakdown ? 'none' : '';
+		}
+		if (breakdown) {
+			this._renderBreakdown(data, breakdown);
+			return;
+		}
+
 		const { percentage, usedTokens, totalContextWindow, outputBufferPercentage, promptTokenDetails, sessionCost } = data;
 
 		// Update session cost — hide section when no cost data is available
@@ -210,6 +233,36 @@ export class ChatContextUsageDetails extends Disposable {
 
 		// Show/hide warning message
 		this.warningMessage.style.display = percentage >= 75 ? '' : 'none';
+	}
+
+	/**
+	 * How much room is left and what fills the window, in the rows `/context` prints: largest first, with the tool
+	 * schemas that are listed but not loaded after the rest, since they are not what fills the window.
+	 */
+	private _renderBreakdown(data: IChatContextUsageData, categories: readonly IChatContextUsageCategory[]): void {
+		dom.clearNode(this.breakdownSection);
+
+		const { usedTokens, totalContextWindow, percentage } = data;
+		const summary = this.breakdownSection.appendChild($('.context-breakdown-summary'));
+		summary.textContent = data.autoCompact
+			? localize('contextBreakdown.leftBeforeCompact', "{0} left before auto-compacting · {1} of {2} used", formatCompactTokens(Math.max(0, totalContextWindow - usedTokens)), formatCompactTokens(usedTokens), formatCompactTokens(totalContextWindow))
+			: localize('contextBreakdown.usedOf', "{0} used of {1} · auto-compact is off", formatCompactTokens(usedTokens), formatCompactTokens(totalContextWindow));
+
+		const rows = this.breakdownSection.appendChild($('.context-breakdown-rows'));
+		const sorted = [...categories].sort((a, b) => Number(isDeferred(a)) - Number(isDeferred(b)) || b.tokens - a.tokens);
+		for (const category of sorted) {
+			const row = rows.appendChild($('.context-breakdown-row'));
+			row.classList.toggle('deferred', isDeferred(category));
+			const swatch = row.appendChild($('span.context-breakdown-swatch'));
+			swatch.style.backgroundColor = categoryColor(category);
+			row.appendChild($('span.context-breakdown-name')).textContent = category.name;
+			row.appendChild($('span.context-breakdown-tokens')).textContent = formatCompactTokens(category.tokens);
+		}
+
+		// Once compaction is close, say what is cheaper than letting it happen
+		if (data.autoCompact && percentage >= 80) {
+			this.breakdownSection.appendChild($('.context-breakdown-hint')).textContent = localize('contextBreakdown.hint', "Compacting summarizes the whole conversation, which is a chat's most expensive single call. If the next thing is a new task, a new chat is cheaper.");
+		}
 	}
 
 	private formatTokenCount(count: number, decimals: number): string {
@@ -292,4 +345,48 @@ export class ChatContextUsageDetails extends Disposable {
 	focus(): void {
 		this.domNode.focus();
 	}
+}
+
+/** A token count as `/context` prints it: one decimal below a hundred (`7.3k`), none above (`100k`). */
+function formatCompactTokens(tokens: number): string {
+	const scaled = (value: number) => value >= 100 ? String(Math.round(value)) : value.toFixed(1);
+	if (tokens >= 1_000_000) {
+		return `${scaled(tokens / 1_000_000)}M`;
+	}
+	if (tokens >= 1_000) {
+		return `${scaled(tokens / 1_000)}k`;
+	}
+	return String(Math.round(tokens));
+}
+
+/** Whether a row is tool schemas that are listed but not loaded, so it does not count against the window. */
+function isDeferred(category: IChatContextUsageCategory): boolean {
+	return category.kind === 'deferred';
+}
+
+/**
+ * The color a row's swatch draws in. The agent's own colors are its terminal theme's names, so rows are matched on
+ * their identifier, or their name when there is none, and anything unknown draws in a neutral tone.
+ */
+function categoryColor(category: IChatContextUsageCategory): string {
+	const key = (category.id ?? category.name).toLowerCase();
+	if (key.includes('message')) {
+		return 'var(--vscode-charts-orange)';
+	}
+	if (key.includes('tool')) {
+		return 'var(--vscode-charts-purple)';
+	}
+	if (key.includes('skill')) {
+		return 'var(--vscode-charts-green)';
+	}
+	if (key.includes('memory')) {
+		return 'var(--vscode-charts-blue)';
+	}
+	if (key.includes('agent')) {
+		return 'var(--vscode-charts-yellow)';
+	}
+	if (key.includes('system') || key.includes('prompt')) {
+		return 'var(--vscode-terminal-ansiCyan)';
+	}
+	return 'var(--vscode-descriptionForeground)';
 }

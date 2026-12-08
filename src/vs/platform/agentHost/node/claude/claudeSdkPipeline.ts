@@ -854,9 +854,11 @@ const toolCategories: ReadonlySet<ContextUsageCategoryId> = new Set(['system_too
  * The CLI's context usage as the session meta the workbench reads. The limit is the auto-compact threshold when
  * auto-compaction is on, since that is when the conversation gets summarised, and the full window otherwise.
  */
-function toContextUsageMeta(usage: SDKControlGetContextUsageResponse): Record<string, number> | undefined {
+function toContextUsageMeta(usage: SDKControlGetContextUsageResponse): Record<string, unknown> | undefined {
 	const currentTokens = Math.round(usage.totalTokens);
-	const tokenLimit = Math.round(usage.isAutoCompactEnabled && usage.autoCompactThreshold ? usage.autoCompactThreshold : (usage.rawMaxTokens || usage.maxTokens));
+	const threshold = usage.isAutoCompactEnabled ? usage.autoCompactThreshold : undefined;
+	const autoCompact = !!threshold;
+	const tokenLimit = Math.round(threshold || usage.rawMaxTokens || usage.maxTokens);
 	if (!Number.isFinite(currentTokens) || currentTokens < 0 || !Number.isFinite(tokenLimit) || tokenLimit <= 0) {
 		return undefined;
 	}
@@ -875,5 +877,10 @@ function toContextUsageMeta(usage: SDKControlGetContextUsageResponse): Record<st
 			conversationTokens += category.tokens;
 		}
 	}
-	return { currentTokens, tokenLimit, messagesLength: 0, systemTokens: Math.round(systemTokens), toolDefinitionsTokens: Math.round(toolDefinitionsTokens), conversationTokens: Math.round(conversationTokens) };
+	// The rows `/context` prints, in the CLI's own words, so the composer can list what fills the window. The free space
+	// row is the remainder, not something filling it, so it is left out.
+	const categories = usage.categories
+		.filter(category => category.kind !== 'free' && category.tokens > 0)
+		.map(category => ({ ...(category.id ? { id: category.id } : {}), name: category.name, tokens: Math.round(category.tokens), kind: category.kind }));
+	return { currentTokens, tokenLimit, messagesLength: 0, systemTokens: Math.round(systemTokens), toolDefinitionsTokens: Math.round(toolDefinitionsTokens), conversationTokens: Math.round(conversationTokens), autoCompact, categories };
 }

@@ -545,6 +545,15 @@ export class AgentHostUntitledProvisionalSessionService extends Disposable imple
 				void this._changeWorkingDirectory(sessionResource, folder);
 			}
 		}));
+		// A draft nobody chose a folder for works in the window's default, which follows the active project: when another
+		// project is made active, move such drafts there, as a new chat started now would be.
+		this._register(this._newSessionFolderService.onDidChangeDefaultFolder(() => {
+			for (const [sessionResource, entry] of this._entries) {
+				if (!entry.disposed && entry.ownsBackend && isUntitledChatSession(sessionResource) && !this._newSessionFolderService.getFolder(sessionResource)) {
+					void this._changeWorkingDirectory(sessionResource, this._newSessionFolderService.resolveNewSessionPrimary(sessionResource));
+				}
+			}
+		}));
 		// If workspace folders change, recompute the desired directory set. If it
 		// differs from what the existing provisional was created with, dispose that
 		// backend session and create a replacement provisional session with the new

@@ -194,6 +194,11 @@ export interface IAgentHostNewSessionFolderService {
 	readonly onDidChangeFolder: Event<URI>;
 
 	/**
+	 * Fires when the window's default folder for new chats changes, such as when another project is made active.
+	 */
+	readonly onDidChangeDefaultFolder: Event<void>;
+
+	/**
 	 * The folder chosen for the given session resource, or `undefined` if the
 	 * user has not made an explicit choice.
 	 */
@@ -272,6 +277,9 @@ export class AgentHostNewSessionFolderService extends Disposable implements IAge
 	private readonly _onDidChangeFolder = this._register(new Emitter<URI>());
 	readonly onDidChangeFolder = this._onDidChangeFolder.event;
 
+	private readonly _onDidChangeDefaultFolder = this._register(new Emitter<void>());
+	readonly onDidChangeDefaultFolder = this._onDidChangeDefaultFolder.event;
+
 	constructor(
 		@IChatService chatService: IChatService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
@@ -285,8 +293,9 @@ export class AgentHostNewSessionFolderService extends Disposable implements IAge
 		// choosing it, the way picking it in the Folder chip is
 		this._register(autorun(reader => {
 			const project = projectsService.activeProject.read(reader);
-			if (project) {
+			if (project && !isEqual(this._defaultFolder, project.uri)) {
 				this._defaultFolder = project.uri;
+				this._onDidChangeDefaultFolder.fire();
 			}
 		}));
 

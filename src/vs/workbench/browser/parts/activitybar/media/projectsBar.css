@@ -135,6 +135,19 @@
 	background-color: var(--vscode-activityBarBadge-background);
 }
 
+/* A dot in the same corner for the chats that finished and were not read yet, colored like an unread chat in the list */
+.monaco-workbench .activitybar .projects-bar .project-activity.unread {
+	position: absolute;
+	top: 2px;
+	right: calc(50% - (var(--projects-bar-item-size) - 6px) / 2);
+	width: 8px;
+	height: 8px;
+	border-radius: var(--vscode-cornerRadius-circle, 9999px);
+	pointer-events: none;
+	box-shadow: 0 0 0 2px var(--vscode-activityBar-background);
+	background-color: var(--vscode-textLink-foreground);
+}
+
 /* While a chat runs, a comet of light turns around the avatar: a conic gradient that fades into its own tail, cut to a ring */
 .monaco-workbench .activitybar .projects-bar .project-activity-ring {
 	position: absolute;

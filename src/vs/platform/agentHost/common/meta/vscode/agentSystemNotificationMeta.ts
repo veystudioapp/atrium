@@ -39,6 +39,8 @@ export const enum AgentSystemNotificationKind {
 	ModelRouterDecisionDetail = 'modelRouterDecisionDetail',
 	/** Something a user-configured hook did, or that happened to it; see {@link IAgentSystemNotificationHookMeta}. */
 	Hook = 'hook',
+	/** The conversation was compacted into a summary, or compacting it failed (with a warning severity). */
+	Compaction = 'compaction',
 }
 
 /** What happened to a hook a {@link AgentSystemNotificationKind.Hook} notification reports. */
@@ -129,6 +131,7 @@ const knownKinds: ReadonlySet<string> = new Set<string>([
 	AgentSystemNotificationKind.ModelRouterSuggestion,
 	AgentSystemNotificationKind.ModelRouterDecisionDetail,
 	AgentSystemNotificationKind.Hook,
+	AgentSystemNotificationKind.Compaction,
 ]);
 
 interface IHasSystemNotificationMeta {

@@ -74,7 +74,7 @@ export class ProjectsService extends Disposable implements IProjectsService {
 		const current = this._activities.get();
 		const unchanged = current.size === activities.size && [...activities].every(([key, activity]) => {
 			const previous = current.get(key);
-			return previous?.kind === activity.kind && previous.count === activity.count;
+			return previous?.kind === activity.kind && previous.count === activity.count && previous.unread === activity.unread;
 		});
 		if (!unchanged) {
 			this._activities.set(activities, undefined);

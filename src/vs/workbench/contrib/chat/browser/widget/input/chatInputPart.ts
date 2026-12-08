@@ -10,6 +10,7 @@ import { DEFAULT_FONT_FAMILY } from '../../../../../../base/browser/fonts.js';
 import { IHistoryNavigationWidget } from '../../../../../../base/browser/history.js';
 import { hasModifierKeys, StandardKeyboardEvent } from '../../../../../../base/browser/keyboardEvent.js';
 import { IActionViewItem } from '../../../../../../base/browser/ui/actionbar/actionbar.js';
+import { Orientation, Sash } from '../../../../../../base/browser/ui/sash/sash.js';
 import { ActionViewItem, BaseActionViewItem, IActionViewItemOptions } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import * as aria from '../../../../../../base/browser/ui/aria/aria.js';
 import { ButtonWithIcon } from '../../../../../../base/browser/ui/button/button.js';
@@ -220,6 +221,8 @@ const INPUT_EDITOR_MAX_HEIGHT = 250;
 const INPUT_EDITOR_MIN_LINE_HEIGHT = 20;
 const INPUT_EDITOR_PADDING = { compact: { top: 2, bottom: 2 }, default: { top: 12, bottom: 12 } };
 const CachedLanguageModelsKey = 'chat.cachedLanguageModels.v2';
+/** The input editor height the user dragged to, kept across windows and restarts. */
+const ResizedInputEditorHeightKey = 'chat.inputEditorResizedHeight';
 const PERMISSION_LEVEL_OPTION_ID = 'permissionLevel';
 const CHAT_INPUT_COMPACT_PICKER_WIDTH = 22;
 /** After switching the session type, the new session renders the session target picker again in quick succession; after this much quiet it is done. */
@@ -615,6 +618,8 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 	private inputEditorHeight: number = 0;
 	private ignoreInputEditorContentSizeChanges = false;
 	private _maxHeight: number | undefined;
+	/** The height the user dragged the input editor to: it stays at least this tall, and may grow past the usual cap up to it. */
+	private _resizedInputEditorHeight: number | undefined;
 	private container!: HTMLElement;
 
 	private inputSideToolbarContainer?: HTMLElement;
@@ -4055,6 +4060,9 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		const inputAndSideToolbar = elements.inputAndSideToolbar; // The chat input and toolbar to the right
 		const inputContainer = elements.inputContainer; // The chat editor, attachments, and toolbars
 		this.inputContainer = inputContainer;
+		if (this.options.renderStyle !== 'compact' && !this.inline) {
+			this._register(this._createInputResizeSash(inputContainer));
+		}
 		dom.append(inputContainer, dom.$('.chat-input-working-border', { 'aria-hidden': 'true' }));
 		dom.append(inputContainer, dom.$('.chat-input-working-border.chat-input-working-border-glow', { 'aria-hidden': 'true' }));
 		this._workingBorderAnimations.value = pauseCSSAnimationsWhenHidden(inputContainer, {
@@ -6246,18 +6254,70 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 
 	private get _effectiveInputEditorMaxHeight(): number {
 		const minEditorHeight = this.inputEditorMinHeight ?? this.singleLineInputEditorHeight;
-		if (this._maxHeight === undefined) {
-			return Math.max(minEditorHeight, this.inputEditorMaxHeight);
+		const maxEditorHeight = Math.max(this.inputEditorMaxHeight, this._resizedInputEditorHeight ?? 0);
+		const budgetForEditor = this._inputEditorHeightBudget;
+		if (budgetForEditor === undefined) {
+			return Math.max(minEditorHeight, maxEditorHeight);
 		}
 
+		// Floor the budget so the editor keeps at least one usable line. See #322523.
+		return Math.max(minEditorHeight, Math.min(maxEditorHeight, Math.max(0, budgetForEditor)));
+	}
+
+	/** How tall the input editor may get before the input part outgrows its max height, if it has one. */
+	private get _inputEditorHeightBudget(): number | undefined {
+		if (this._maxHeight === undefined) {
+			return undefined;
+		}
 		// Compute non-editor height from the cached container height (updated by ResizeObserver)
 		// minus the current editor height. This avoids a forced reflow from reading offsetHeight.
 		const currentEditorHeight = this.previousInputEditorDimension?.height ?? 0;
 		const nonEditorHeight = Math.max(0, this.height.get() - currentEditorHeight);
-		const budgetForEditor = this._maxHeight - nonEditorHeight;
+		return this._maxHeight - nonEditorHeight;
+	}
 
-		// Floor the budget so the editor keeps at least one usable line. See #322523.
-		return Math.max(minEditorHeight, Math.min(this.inputEditorMaxHeight, Math.max(0, budgetForEditor)));
+	/**
+	 * A sash along the top edge of the input box: dragging it up makes the editor taller, dragging it down shorter, and
+	 * double-clicking it goes back to sizing the editor by its content.
+	 */
+	private _createInputResizeSash(inputContainer: HTMLElement): IDisposable {
+		const store = new DisposableStore();
+		const stored = this.storageService.getNumber(ResizedInputEditorHeightKey, StorageScope.PROFILE);
+		this._resizedInputEditorHeight = stored && stored > 0 ? stored : undefined;
+
+		const sash = store.add(new Sash(inputContainer, {
+			// Keep the whole sash inside the container, which clips what overflows it.
+			getHorizontalSashTop: () => 2,
+		}, { orientation: Orientation.HORIZONTAL }));
+		sash.layout();
+
+		const relayout = () => {
+			if (typeof this.cachedWidth === 'number') {
+				this._layout(this.cachedWidth);
+			}
+		};
+		let startHeight = 0;
+		store.add(sash.onDidStart(() => {
+			startHeight = this.previousInputEditorDimension?.height ?? this.singleLineInputEditorHeight;
+		}));
+		store.add(sash.onDidChange(e => {
+			const window = dom.getWindow(inputContainer);
+			const maxHeight = Math.max(this.singleLineInputEditorHeight, this._inputEditorHeightBudget ?? window.innerHeight / 2);
+			const height = Math.round(Math.min(maxHeight, Math.max(this.singleLineInputEditorHeight, startHeight + e.startY - e.currentY)));
+			this._resizedInputEditorHeight = height;
+			relayout();
+		}));
+		store.add(sash.onDidEnd(() => {
+			if (this._resizedInputEditorHeight !== undefined) {
+				this.storageService.store(ResizedInputEditorHeightKey, this._resizedInputEditorHeight, StorageScope.PROFILE, StorageTarget.MACHINE);
+			}
+		}));
+		store.add(sash.onDidReset(() => {
+			this._resizedInputEditorHeight = undefined;
+			this.storageService.remove(ResizedInputEditorHeightKey, StorageScope.PROFILE);
+			relayout();
+		}));
+		return store;
 	}
 
 	private previousInputEditorDimension: IDimension | undefined;
@@ -6274,9 +6334,10 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			? this.previousInputEditorDimension.height
 			: this._inputEditor.getContentHeight();
 		const clampedContentHeight = Math.min(contentHeight, effectiveMaxHeight);
+		const minEditorHeight = Math.max(this.inputEditorMinHeight ?? 0, this._resizedInputEditorHeight ?? 0);
 		const inputEditorHeight = this.singleLine
 			? this.singleLineInputEditorHeight
-			: this.inputEditorMinHeight ? Math.min(Math.max(this.inputEditorMinHeight, clampedContentHeight), effectiveMaxHeight) : clampedContentHeight;
+			: minEditorHeight ? Math.min(Math.max(minEditorHeight, clampedContentHeight), effectiveMaxHeight) : clampedContentHeight;
 		const newDimension = { width: newEditorWidth, height: inputEditorHeight };
 		if (!this.previousInputEditorDimension || (this.previousInputEditorDimension.width !== newDimension.width || this.previousInputEditorDimension.height !== newDimension.height)) {
 			// This layout call has side-effects that are hard to understand. eg if we are calling this inside a onDidChangeContent handler, this can trigger the next onDidChangeContent handler

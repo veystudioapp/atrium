@@ -93,7 +93,9 @@ function askUserQuestionId(header: string, idx: number): string {
 /**
  * Project the parsed SDK questions into the workbench's
  * {@link ChatInputQuestion} shape. `multiSelect` flips the question
- * kind; the rest of the fields map 1:1.
+ * kind; the rest of the fields map 1:1. The SDK never sends
+ * `allowFreeformInput`: Claude Code always offers an "Other" answer the
+ * user types, so a question lets the user type one unless it says not to.
  */
 export function buildAskUserSessionInputQuestions(askInput: ParsedAskUserQuestionInput): ChatInputQuestion[] {
 	return askInput.questions.map((q, idx) => {
@@ -110,7 +112,7 @@ export function buildAskUserSessionInputQuestions(askInput: ParsedAskUserQuestio
 				title: q.header,
 				message: q.question,
 				options: opts,
-				allowFreeformInput: q.allowFreeformInput ?? false,
+				allowFreeformInput: q.allowFreeformInput ?? true,
 			}
 			: {
 				id,
@@ -118,7 +120,7 @@ export function buildAskUserSessionInputQuestions(askInput: ParsedAskUserQuestio
 				title: q.header,
 				message: q.question,
 				options: opts,
-				allowFreeformInput: q.allowFreeformInput ?? false,
+				allowFreeformInput: q.allowFreeformInput ?? true,
 			};
 	});
 }

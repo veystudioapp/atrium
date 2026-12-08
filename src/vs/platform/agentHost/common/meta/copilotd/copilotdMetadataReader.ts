@@ -5,7 +5,7 @@
 
 import type { Message, MessageAttachment, ToolDefinition, UsageInfo } from '../../state/protocol/state.js';
 import type { CopilotErrorDetail, CopilotToolAvailability, CopilotToolDefer, CopilotUsageDetail } from './generated/copilotdMetadata.js';
-import { isBoolean, isNumber, isObject, isString } from '../../../../../base/common/types.js';
+import { isBoolean, isDefined, isNumber, isObject, isString } from '../../../../../base/common/types.js';
 import { hasAgentMetadata } from '../metadata.js';
 
 interface IMetadataSource {
@@ -98,6 +98,16 @@ export function readCopilotUsageDetail(source: Pick<UsageInfo, '_meta'>): Copilo
 	return result;
 }
 
+/** One row of what fills a context window, such as the conversation's messages or the system prompt. */
+export interface IAgentContextUsageCategory {
+	/** A stable identifier for the row, when the agent has one. */
+	readonly id?: string;
+	readonly name: string;
+	readonly tokens: number;
+	/** How the row counts against the window: `used`, `buffer`, or `deferred` for tool schemas listed but not loaded. */
+	readonly kind?: string;
+}
+
 export interface IAgentContextUsage {
 	readonly currentTokens: number;
 	readonly tokenLimit: number;
@@ -105,6 +115,10 @@ export interface IAgentContextUsage {
 	readonly conversationTokens?: number;
 	readonly systemTokens?: number;
 	readonly toolDefinitionsTokens?: number;
+	/** Whether {@link tokenLimit} is the point the conversation is compacted at, rather than the whole window. */
+	readonly autoCompact?: boolean;
+	/** What fills the window, row by row, in the agent's own words. */
+	readonly categories?: readonly IAgentContextUsageCategory[];
 }
 
 export function readCopilotUsageInfo(source: IMetadataSource): Readonly<Record<string, unknown>> | undefined {
@@ -144,7 +158,24 @@ export function readCopilotContextUsage(source: IMetadataSource): IAgentContextU
 			optional[key] = field;
 		}
 	}
-	return { currentTokens, tokenLimit, messagesLength, ...optional };
+	const categories = Array.isArray(value.categories) ? value.categories.map(readContextUsageCategory).filter(isDefined) : undefined;
+	return {
+		currentTokens, tokenLimit, messagesLength, ...optional,
+		...(isBoolean(value.autoCompact) ? { autoCompact: value.autoCompact } : {}),
+		...(categories?.length ? { categories } : {}),
+	};
+}
+
+function readContextUsageCategory(raw: unknown): IAgentContextUsageCategory | undefined {
+	const value = object(raw);
+	const name = value && string(value.name);
+	const tokens = value && number(value.tokens);
+	if (!value || !name || tokens === undefined || tokens < 0) {
+		return undefined;
+	}
+	const id = string(value.id);
+	const kind = string(value.kind);
+	return { name, tokens, ...(id ? { id } : {}), ...(kind ? { kind } : {}) };
 }
 
 export interface IAgentToolOrigin {

@@ -6,21 +6,12 @@
 .chat-context-usage-widget {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: 6px;
 	flex-shrink: 0;
 	cursor: pointer;
-	padding: 3px;
+	padding: 3px 6px;
 	border-radius: 5px;
 	box-sizing: border-box;
-}
-
-.chat-context-usage-widget .icon-container {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 14px;
-	height: 14px;
-	flex-shrink: 0;
 }
 
 .chat-context-usage-widget:hover {
@@ -38,41 +29,43 @@
 	background-color: var(--vscode-toolbar-activeBackground);
 }
 
-.chat-context-usage-widget .circular-progress {
-	width: 100%;
-	height: 100%;
-	pointer-events: none;
-}
-
-.chat-context-usage-widget .progress-bg {
-	fill: none;
-	stroke: var(--vscode-disabledForeground);
-	stroke-width: 4;
-	opacity: 0.5;
-}
-
-.chat-context-usage-widget .progress-arc {
-	fill: none;
-	stroke: var(--vscode-icon-foreground);
-	stroke-width: 4;
-	stroke-linecap: round;
-	transform: rotate(-90deg);
-	transform-origin: center;
-	pointer-events: none;
-}
-
-.chat-context-usage-widget.warning .progress-arc {
-	stroke: var(--vscode-editorWarning-foreground);
-}
-
-.chat-context-usage-widget.error .progress-arc {
-	stroke: var(--vscode-editorError-foreground);
-}
-
 /* Always shown: how much room is left is worth a glance without a hover */
 .chat-context-usage-widget .percentage-label {
 	font-size: 11px;
 	line-height: 1;
 	color: var(--vscode-descriptionForeground);
 	white-space: nowrap;
+}
+
+/* A bar that drains as the window fills, matching the "left" label beside it */
+.chat-context-usage-widget .context-usage-bar {
+	width: 32px;
+	height: 4px;
+	flex-shrink: 0;
+	border-radius: var(--vscode-cornerRadius-circle);
+	overflow: hidden;
+	background-color: var(--vscode-widget-border, var(--vscode-input-border));
+}
+
+.chat-context-usage-widget .context-usage-bar-fill {
+	height: 100%;
+	border-radius: inherit;
+	background-color: var(--vscode-descriptionForeground);
+	transition: width 200ms ease;
+}
+
+.chat-context-usage-widget.warning .context-usage-bar-fill {
+	background-color: var(--vscode-editorWarning-foreground);
+}
+
+.chat-context-usage-widget.error .context-usage-bar-fill {
+	background-color: var(--vscode-editorError-foreground);
+}
+
+.chat-context-usage-widget.warning .percentage-label {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.chat-context-usage-widget.error .percentage-label {
+	color: var(--vscode-editorError-foreground);
 }

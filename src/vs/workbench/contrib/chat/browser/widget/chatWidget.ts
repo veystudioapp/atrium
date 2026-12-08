@@ -18,15 +18,15 @@ import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { CancellationError, ErrorNoTelemetry, isCancellationError } from '../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { hash } from '../../../../../base/common/hash.js';
-import { IMarkdownString, MarkdownString } from '../../../../../base/common/htmlContent.js';
+import { escapeMarkdownSyntaxTokens, IMarkdownString, MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { Iterable } from '../../../../../base/common/iterator.js';
 import { Disposable, DisposableStore, IDisposable, MutableDisposable, thenIfNotDisposed, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ResourceSet } from '../../../../../base/common/map.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { filter } from '../../../../../base/common/objects.js';
-import { autorun, constObservable, derived, IObservable, IReader, observableFromEvent, observableValue } from '../../../../../base/common/observable.js';
-import { extUri, isEqual } from '../../../../../base/common/resources.js';
+import { autorun, constObservable, derived, IObservable, IReader, observableFromEvent, observableSignalFromEvent, observableValue } from '../../../../../base/common/observable.js';
+import { basename, extUri, isEqual } from '../../../../../base/common/resources.js';
 import { isDefined } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IChatOpenDiagnosticsService } from '../../common/chatOpenDiagnosticsService.js';
@@ -62,6 +62,9 @@ import { ChatEntitlementContextKeys, IChatEntitlementService } from '../../../..
 import { ACTIVE_GROUP, IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService } from '../../../../services/layout/browser/layoutService.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
+import { IProjectsService } from '../../../../services/projects/common/projects.js';
+import { ISCMService } from '../../../scm/common/scm.js';
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { checkModeOption } from '../../common/chat.js';
 import { IChatAgentAttachmentCapabilities, IChatAgentCommand, IChatAgentData, IChatAgentService, UserSelectedTools } from '../../common/participants/chatAgents.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
@@ -756,6 +759,9 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		@ICommandService private readonly commandService: ICommandService,
 		@IAgentHostPolicyContinuationService private readonly policyContinuationService: IAgentHostPolicyContinuationService,
 		@IChatOpenDiagnosticsService private readonly chatOpenDiagnosticsService: IChatOpenDiagnosticsService,
+		@IProjectsService private readonly projectsService: IProjectsService,
+		@ISCMService private readonly scmService: ISCMService,
+		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 	) {
 		super();
 		this.requestParser = instantiationService.createInstance(ChatRequestParser);
@@ -843,6 +849,19 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		this.transcriptProgressActiveContext = ChatContextKeys.transcriptProgressActive.bindTo(contextKeyService);
 
 		this._register(this.chatEntitlementService.onDidChangeAnonymous(() => this.renderWelcomeViewContentIfNeeded()));
+
+		// An empty chat names the folder it will work in and its branch, so re-render it when either changes
+		const newSessionFolderChanged = observableSignalFromEvent(this, this._agentHostNewSessionFolderService.onDidChangeFolder);
+		const repositoriesChanged = observableSignalFromEvent(this, Event.any(this.scmService.onDidAddRepository, this.scmService.onDidRemoveRepository));
+		this._register(autorun(reader => {
+			newSessionFolderChanged.read(reader);
+			repositoriesChanged.read(reader);
+			this.projectsService.activeProject.read(reader);
+			for (const repository of this.scmService.repositories) {
+				repository.provider.historyProvider.read(reader)?.historyItemRef.read(reader);
+			}
+			this.renderWelcomeViewContentIfNeeded();
+		}));
 
 		this._register(this.configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('chat.tips.enabled')) {
@@ -1087,9 +1106,13 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		this._chatAgentHostFolderPickerVisibleContextKey.set(update.visible);
 		this._folderPickerDecisionSessionResource = update.trackedSessionResource;
 		// `setFolder` deliberately overrides any prior selection, since a hidden
-		// picker leaves the user no way to choose.
-		if (update.selectPrimary && sessionResource) {
-			this._agentHostNewSessionFolderService.setFolder(sessionResource, update.selectPrimary);
+		// picker leaves the user no way to choose. Not while a project is active,
+		// though: the project rail is where the user chose the folder, and a folder
+		// pinned for carrying agent configuration (hooks, MCP) must not override it.
+		// Pinning is a choice made on the user's behalf, so it never becomes the
+		// window's default for later chats either.
+		if (update.selectPrimary && sessionResource && !this.projectsService.activeProject.get()) {
+			this._agentHostNewSessionFolderService.setFolder(sessionResource, update.selectPrimary, { updateDefault: false });
 		}
 	}
 
@@ -2014,10 +2037,34 @@ export class ChatWidget extends Disposable implements IChatWidget {
 
 		return {
 			title,
-			message: new MarkdownString(DISCLAIMER),
+			message: this._getNewChatLocationMessage() ?? new MarkdownString(DISCLAIMER),
 			icon: Codicon.chatSparkle,
 			additionalMessage,
 		};
+	}
+
+	/**
+	 * Where an empty agent host chat will work: the folder's name, its branch, and its full path, so it is clear before
+	 * anything is asked, with several projects open, which checkout the agent is about to read and change.
+	 */
+	private _getNewChatLocationMessage(): IMarkdownString | undefined {
+		if (!this._lockedAgent?.agentHostProviderId) {
+			return undefined;
+		}
+		const sessionResource = this.viewModel?.sessionResource;
+		const folder = sessionResource
+			? this._agentHostNewSessionFolderService.resolveNewSessionPrimary(sessionResource)
+			: this._agentHostNewSessionFolderService.getDefaultFolder() ?? this.workspaceContextService.getWorkspace().folders[0]?.uri;
+		if (!folder) {
+			return undefined;
+		}
+		const name = `**${escapeMarkdownSyntaxTokens(this.workspaceContextService.getWorkspaceFolder(folder)?.name ?? basename(folder))}**`;
+		const branch = this.scmService.getRepository(folder)?.provider.historyProvider.get()?.historyItemRef.get()?.name;
+		const path = folder.scheme === Schemas.file ? folder.fsPath : folder.toString(true);
+		const where = branch
+			? localize('newChatLocation.branch', "Working in {0} on $(git-branch) {1}", name, escapeMarkdownSyntaxTokens(branch))
+			: localize('newChatLocation', "Working in {0}", name);
+		return new MarkdownString(`${where}\n\n$(folder) ${escapeMarkdownSyntaxTokens(path)}`, { supportThemeIcons: true });
 	}
 
 	private async renderChatEditingSessionState() {

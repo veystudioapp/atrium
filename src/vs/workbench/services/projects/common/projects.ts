@@ -10,16 +10,19 @@ import { IWorkspaceFolder } from '../../../../platform/workspace/common/workspac
 
 export const IProjectsService = createDecorator<IProjectsService>('projectsService');
 
-/** What the chats of a project are doing, the most pressing first: one waits on the user, or one is running. */
+/** What the chats of a project are doing, the most pressing first: one waits on the user, one is running, or one finished and was not read yet. */
 export const enum ProjectActivityKind {
 	NeedsInput = 'needsInput',
 	Running = 'running',
+	Unread = 'unread',
 }
 
 /** The badge a project's avatar carries: what its chats are doing, and how many of them. */
 export interface IProjectActivity {
 	readonly kind: ProjectActivityKind;
 	readonly count: number;
+	/** How many of its chats finished and were not read yet, whatever the kind; they show next to a running ring too. */
+	readonly unread: number;
 }
 
 /**

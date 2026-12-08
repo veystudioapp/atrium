@@ -63,61 +63,10 @@ export function isSameContextUsageData(a: IChatContextUsageData | undefined, b: 
 		&& a.percentage === b.percentage
 		&& a.outputBufferPercentage === b.outputBufferPercentage
 		&& a.sessionCost === b.sessionCost
+		&& a.autoCompact === b.autoCompact
+		&& equals(a.categories ?? [], b.categories ?? [], (x, y) => x.name === y.name && x.tokens === y.tokens && x.kind === y.kind)
 		&& equals(a.promptTokenDetails, b.promptTokenDetails, (x, y) =>
 			x.category === y.category && x.label === y.label && x.percentageOfPrompt === y.percentageOfPrompt);
-}
-
-/**
- * A reusable circular progress indicator that displays a ring.
- * The ring fills clockwise from the top based on the percentage value.
- */
-export class CircularProgressIndicator {
-
-	readonly domNode: SVGSVGElement;
-
-	private readonly progressCircle: SVGCircleElement;
-	private readonly circumference: number;
-
-	private static readonly CENTER_X = 18;
-	private static readonly CENTER_Y = 18;
-	private static readonly RADIUS = 14;
-
-	constructor() {
-		const r = CircularProgressIndicator.RADIUS;
-		this.circumference = 2 * Math.PI * r;
-
-		this.domNode = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-		this.domNode.setAttribute('viewBox', '0 0 36 36');
-		this.domNode.classList.add('circular-progress');
-
-		// Background circle
-		const bgCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-		bgCircle.setAttribute('cx', String(CircularProgressIndicator.CENTER_X));
-		bgCircle.setAttribute('cy', String(CircularProgressIndicator.CENTER_Y));
-		bgCircle.setAttribute('r', String(r));
-		bgCircle.classList.add('progress-bg');
-		this.domNode.appendChild(bgCircle);
-
-		// Progress arc (stroke-based ring)
-		this.progressCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-		this.progressCircle.setAttribute('cx', String(CircularProgressIndicator.CENTER_X));
-		this.progressCircle.setAttribute('cy', String(CircularProgressIndicator.CENTER_Y));
-		this.progressCircle.setAttribute('r', String(r));
-		this.progressCircle.classList.add('progress-arc');
-		this.progressCircle.setAttribute('stroke-dasharray', String(this.circumference));
-		this.progressCircle.setAttribute('stroke-dashoffset', String(this.circumference));
-		this.domNode.appendChild(this.progressCircle);
-	}
-
-	/**
-	 * Updates the ring to display the given percentage (0-100).
-	 * @param percentage The percentage of the ring to fill (clamped to 0-100)
-	 */
-	setProgress(percentage: number): void {
-		const clamped = Math.max(0, Math.min(100, percentage));
-		const offset = this.circumference - (clamped / 100) * this.circumference;
-		this.progressCircle.setAttribute('stroke-dashoffset', String(offset));
-	}
 }
 
 /**
@@ -132,7 +81,7 @@ export class ChatContextUsageWidget extends Disposable {
 
 	readonly domNode: HTMLElement;
 
-	private readonly progressIndicator: CircularProgressIndicator;
+	private readonly barFill: HTMLElement;
 	private readonly percentageLabel: HTMLElement;
 
 	private readonly _isVisible = observableValue<boolean>(this, false);
@@ -186,12 +135,12 @@ export class ChatContextUsageWidget extends Disposable {
 		this.domNode.setAttribute('role', 'button');
 		this.domNode.setAttribute('aria-label', localize('contextUsageLabel', "Context window usage"));
 
-		// Icon container (always visible, contains the pie chart)
-		const iconContainer = this.domNode.appendChild($('.icon-container'));
-		this.progressIndicator = new CircularProgressIndicator();
-		iconContainer.appendChild(this.progressIndicator.domNode);
+		// A bar that drains as the window fills, so it reads the same way as the "left" label beside it
+		const bar = this.domNode.appendChild($('.context-usage-bar'));
+		bar.setAttribute('aria-hidden', 'true');
+		this.barFill = bar.appendChild($('.context-usage-bar-fill'));
 
-		// Percentage label (visible on hover/focus)
+		// Percentage label
 		this.percentageLabel = this.domNode.appendChild($('.percentage-label'));
 
 		// Track context usage opened state
@@ -442,6 +391,7 @@ export class ChatContextUsageWidget extends Disposable {
 			usedTokens, completionTokens, totalContextWindow,
 			percentage, outputBufferPercentage,
 			promptTokenDetails, sessionCost: response.session.sessionCost,
+			autoCompact: reportedContext?.autoCompact, categories: reportedContext?.categories,
 		});
 		this.show();
 	}
@@ -452,8 +402,7 @@ export class ChatContextUsageWidget extends Disposable {
 		}
 		this._currentData.set(data, undefined);
 
-		// Pie chart shows actual usage percentage only
-		this.progressIndicator.setProgress(data.percentage);
+		this.barFill.style.width = `${Math.max(0, Math.min(100, 100 - data.percentage))}%`;
 
 		// Update percentage label and aria-label (clamp display to 100)
 		const roundedPercentage = Math.min(100, Math.round(data.percentage));
