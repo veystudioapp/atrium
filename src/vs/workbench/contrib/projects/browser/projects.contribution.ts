@@ -22,6 +22,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IWorkingCopyBackupService } from '../../../services/workingCopy/common/workingCopyBackup.js';
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import { EditorWorkingSetSwitcher } from '../../workspaces/browser/editorWorkingSetSwitcher.js';
+import './projectTerminals.js';
 
 /**
  * Shows the repositories of the active project in Source Control: those inside its folder, and the one its folder is

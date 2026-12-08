@@ -27,7 +27,8 @@ export interface IProjectActivity {
 
 /**
  * The projects of a window: each folder of its workspace is a project, and one of them is active. Views that show one
- * project at a time, such as the Explorer and Source Control, show the active project, and new terminals start in it.
+ * project at a time, such as the Explorer and Source Control, show the active project, the Terminal panel shows the
+ * terminals of the active project, and new terminals start in it.
  */
 export interface IProjectsService {
 	readonly _serviceBrand: undefined;
