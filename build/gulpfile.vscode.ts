@@ -133,6 +133,37 @@ function getFoundryLocalExcludeFilter(): string[] {
 	];
 }
 
+/**
+ * Bundles the Claude agent SDK into the packaged app under
+ * `agent-sdks/claude/node_modules/`, the same layout as the per-platform CDN
+ * tarball (see `build/agent-sdk/README.md`): the SDK package plus its one
+ * native binary package. The agent host points `VSCODE_AGENT_HOST_CLAUDE_SDK_ROOT`
+ * at that folder, so built apps run Claude without `product.agentSdks`.
+ *
+ * Both packages are taken from the local install, which only carries the
+ * binary for the host platform. Returns `undefined` (and the build ships
+ * without Claude) when the target's binary package is not installed.
+ */
+function getBundledClaudeAgentSdk(platform: string, arch: string): NodeJS.ReadWriteStream | undefined {
+	const sdkDir = fs.realpathSync(path.join('node_modules', '@anthropic-ai', 'claude-agent-sdk'));
+	const binaryPackageName = `claude-agent-sdk-${platform}-${arch}`;
+	// pnpm links a package's dependencies next to it in the virtual store.
+	const binaryPackageLink = path.join(path.dirname(sdkDir), binaryPackageName);
+	if (!fs.existsSync(binaryPackageLink)) {
+		console.warn(`[claude-agent-sdk] ${binaryPackageName} is not installed; the build will not bundle the Claude agent SDK.`);
+		return undefined;
+	}
+	const binaryPackageDir = fs.realpathSync(binaryPackageLink);
+
+	const copyPackage = (sourceDir: string, packageName: string) => gulp.src(`${sourceDir}/**`, { base: sourceDir, dot: true })
+		.pipe(rename(f => { f.dirname = path.join('agent-sdks', 'claude', 'node_modules', '@anthropic-ai', packageName, f.dirname!); }));
+
+	return merge(
+		copyPackage(sdkDir, 'claude-agent-sdk'),
+		copyPackage(binaryPackageDir, binaryPackageName).pipe(util.setExecutableBit(['**/claude', '**/claude.exe']))
+	);
+}
+
 function packageTask(platform: string, arch: string, sourceFolderName: string, destinationFolderName: string, _opts?: { stats?: boolean }) {
 	const destination = path.join(path.dirname(root), destinationFolderName);
 	platform = platform || process.platform;
@@ -306,6 +337,10 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 			sources,
 			deps
 		];
+		const claudeAgentSdk = getBundledClaudeAgentSdk(platform, arch);
+		if (claudeAgentSdk) {
+			mergeStreams.push(claudeAgentSdk);
+		}
 		let all = merge(...mergeStreams);
 
 		if (platform === 'win32') {

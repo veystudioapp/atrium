@@ -22,9 +22,13 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
-import { IProjectsService } from '../../../services/projects/common/projects.js';
+import { IWorkspaceFolderCreationData } from '../../../../platform/workspaces/common/workspaces.js';
+import { IProjectActivity, IProjectsService, ProjectActivityKind } from '../../../services/projects/common/projects.js';
 import { IWorkspaceEditingService } from '../../../services/workspaces/common/workspaceEditing.js';
 import { ADD_ROOT_FOLDER_COMMAND_ID } from '../../actions/workspaceCommands.js';
+
+/** The data type a dragged project carries: the string of its folder. Other drags, such as files, are not projects. */
+const PROJECT_DRAG_TYPE = 'application/vnd.code.project';
 
 /** The number of avatar colors, `--project-avatar-color-0` and on in `media/projectsBar.css`. */
 const AVATAR_COLOR_COUNT = 6;
@@ -45,6 +49,21 @@ function getAvatarColorIndex(project: IWorkspaceFolder): number {
 	return Math.abs(hash) % AVATAR_COLOR_COUNT;
 }
 
+/** The project's name, followed by what its chats are doing, for its hover and screen readers. */
+function getProjectLabel(name: string, activity: IProjectActivity | undefined): string {
+	if (!activity) {
+		return name;
+	}
+	if (activity.kind === ProjectActivityKind.NeedsInput) {
+		return activity.count === 1
+			? localize('projectNeedsInputOne', "{0} - 1 chat needs you", name)
+			: localize('projectNeedsInput', "{0} - {1} chats need you", name, activity.count);
+	}
+	return activity.count === 1
+		? localize('projectRunningOne', "{0} - 1 chat running", name)
+		: localize('projectRunning', "{0} - {1} chats running", name, activity.count);
+}
+
 /**
  * The projects of the window, as a column of avatars in the activity bar, with the active one marked and a button to
  * add a project after them. Selecting an avatar makes its project the active one.
@@ -59,6 +78,8 @@ export class ProjectsBar extends Disposable {
 
 	private readonly renderDisposables = this._register(new DisposableStore());
 	private projectCount = 0;
+	/** The folder of the project being dragged in this bar, while one is. */
+	private draggedProject: string | undefined;
 
 	constructor(
 		/** The height of an avatar's row, the same as an entry of the activity bar. */
@@ -81,7 +102,8 @@ export class ProjectsBar extends Disposable {
 		this._register(autorun(reader => {
 			const projects = this.projectsService.projects.read(reader);
 			const activeProject = this.projectsService.activeProject.read(reader);
-			this.render(projects, activeProject);
+			const activities = this.projectsService.activities.read(reader);
+			this.render(projects, activeProject, activities);
 		}));
 	}
 
@@ -96,12 +118,12 @@ export class ProjectsBar extends Disposable {
 		this.element.style.maxHeight = `${Math.max(0, maxHeight)}px`;
 	}
 
-	private render(projects: readonly IWorkspaceFolder[], activeProject: IWorkspaceFolder | undefined): void {
+	private render(projects: readonly IWorkspaceFolder[], activeProject: IWorkspaceFolder | undefined, activities: ReadonlyMap<string, IProjectActivity>): void {
 		this.renderDisposables.clear();
 		clearNode(this.element);
 
 		for (const project of projects) {
-			this.renderProject(project, project === activeProject, projects.length);
+			this.renderProject(project, project === activeProject, projects.length, activities.get(project.uri.toString()));
 		}
 		this.renderAddButton();
 
@@ -111,17 +133,20 @@ export class ProjectsBar extends Disposable {
 		}
 	}
 
-	private renderProject(project: IWorkspaceFolder, active: boolean, projectCount: number): void {
+	private renderProject(project: IWorkspaceFolder, active: boolean, projectCount: number, activity: IProjectActivity | undefined): void {
+		const label = getProjectLabel(project.name, activity);
 		const item = append(this.element, $('.project-item', {
 			role: 'tab',
 			tabIndex: active ? 0 : -1,
 			'aria-selected': String(active),
-			'aria-label': project.name,
+			'aria-label': label,
 		}));
 		item.classList.toggle('active', active);
 		const avatar = append(item, $('.project-avatar'));
 		avatar.textContent = getAvatarLetter(project.name);
 		avatar.style.backgroundColor = `var(--project-avatar-color-${getAvatarColorIndex(project)})`;
+		this.renderActivity(item, activity);
+		this.registerDragAndDrop(item, project);
 
 		const select = () => this.projectsService.setActiveProject(project.uri);
 		this.renderDisposables.add(addDisposableListener(item, EventType.CLICK, select));
@@ -151,11 +176,105 @@ export class ProjectsBar extends Disposable {
 			});
 		}));
 		this.renderDisposables.add(this.hoverService.setupDelayedHover(item, () => ({
-			content: `${project.name}\n${this.labelService.getUriLabel(project.uri, { noPrefix: true })}`,
+			content: `${label}\n${this.labelService.getUriLabel(project.uri, { noPrefix: true })}`,
 			style: HoverStyle.Pointer,
 			position: { hoverPosition: HoverPosition.RIGHT },
 			persistence: { hideOnKeyDown: true },
 		}), { groupId: 'projects-bar' }));
+	}
+
+	/**
+	 * Lets a project be dragged above or below another to reorder the projects, which reorders the folders of the
+	 * workspace the way the Explorer does when roots are dragged. A line before or after the target marks where it goes.
+	 */
+	private registerDragAndDrop(item: HTMLElement, project: IWorkspaceFolder): void {
+		item.draggable = true;
+		const key = project.uri.toString();
+		const clearMark = () => item.classList.remove('drop-before', 'drop-after');
+		const placeOf = (e: DragEvent): 'before' | 'after' => {
+			const bounds = item.getBoundingClientRect();
+			return e.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+		};
+
+		this.renderDisposables.add(addDisposableListener(item, EventType.DRAG_START, e => {
+			if (!e.dataTransfer) {
+				return;
+			}
+			this.draggedProject = key;
+			e.dataTransfer.effectAllowed = 'move';
+			e.dataTransfer.setData(PROJECT_DRAG_TYPE, key);
+			item.classList.add('dragging');
+		}));
+		this.renderDisposables.add(addDisposableListener(item, EventType.DRAG_END, () => {
+			this.draggedProject = undefined;
+			item.classList.remove('dragging');
+			for (const marked of this.element.querySelectorAll('.drop-before, .drop-after')) {
+				marked.classList.remove('drop-before', 'drop-after');
+			}
+		}));
+		this.renderDisposables.add(addDisposableListener(item, EventType.DRAG_OVER, e => {
+			if (!this.draggedProject || !e.dataTransfer?.types.includes(PROJECT_DRAG_TYPE)) {
+				return;
+			}
+			e.preventDefault();
+			e.dataTransfer.dropEffect = 'move';
+			if (this.draggedProject === key) {
+				clearMark();
+				return;
+			}
+			const place = placeOf(e);
+			item.classList.toggle('drop-before', place === 'before');
+			item.classList.toggle('drop-after', place === 'after');
+		}));
+		this.renderDisposables.add(addDisposableListener(item, EventType.DRAG_LEAVE, e => {
+			if (!item.contains(e.relatedTarget as Node | null)) {
+				clearMark();
+			}
+		}));
+		this.renderDisposables.add(addDisposableListener(item, EventType.DROP, e => {
+			const dragged = this.draggedProject;
+			this.draggedProject = undefined;
+			clearMark();
+			if (!dragged || !e.dataTransfer?.types.includes(PROJECT_DRAG_TYPE)) {
+				return;
+			}
+			EventHelper.stop(e, true);
+			if (dragged !== key) {
+				this.moveProject(dragged, key, placeOf(e));
+			}
+		}));
+	}
+
+	/** Moves the project of folder `dragged` before or after that of folder `target`. */
+	private async moveProject(dragged: string, target: string, place: 'before' | 'after'): Promise<void> {
+		const folders = this.projectsService.projects.get();
+		const moved = folders.find(folder => folder.uri.toString() === dragged);
+		if (!moved) {
+			return;
+		}
+		const toData = (folder: IWorkspaceFolder): IWorkspaceFolderCreationData => ({ uri: folder.uri, name: folder.name });
+		const reordered = folders.filter(folder => folder !== moved).map(toData);
+		const targetIndex = reordered.findIndex(data => data.uri.toString() === target);
+		if (targetIndex === -1) {
+			return;
+		}
+		reordered.splice(place === 'before' ? targetIndex : targetIndex + 1, 0, toData(moved));
+		if (reordered.every((data, index) => data.uri.toString() === folders[index].uri.toString())) {
+			return;
+		}
+		await this.workspaceEditingService.updateFolders(0, folders.length, reordered);
+	}
+
+	/** A count over the avatar's corner for the chats waiting on the user, else a ring turning around it while one runs. */
+	private renderActivity(item: HTMLElement, activity: IProjectActivity | undefined): void {
+		if (!activity) {
+			return;
+		}
+		if (activity.kind === ProjectActivityKind.NeedsInput) {
+			append(item, $('.project-activity.needs-input', { 'aria-hidden': 'true' })).textContent = activity.count > 9 ? '9+' : String(activity.count);
+		} else {
+			append(item, $('.project-activity-ring', { 'aria-hidden': 'true' }));
+		}
 	}
 
 	private renderAddButton(): void {

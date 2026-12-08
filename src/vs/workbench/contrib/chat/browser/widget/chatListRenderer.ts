@@ -161,6 +161,10 @@ const $ = dom.$;
 const COPILOT_USERNAME = 'GitHub Copilot';
 const WORKING_CAUGHT_UP_DEBOUNCE_MS = 750;
 const DEFAULT_CHAT_ITEM_HORIZONTAL_PADDING = 40;
+/** The height a long request's bubble is folded to. */
+const FOLDED_REQUEST_HEIGHT = 240;
+/** How much taller than the fold a bubble must be to be folded, so unfolding shows more than a line or two. */
+const FOLDED_REQUEST_SLACK = 48;
 
 export interface IChatListItemTemplate {
 	transcriptNotice?: ChatInputNotificationWidget;
@@ -2369,9 +2373,10 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		// A chat answered by another agent than its session type's presents that agent, which is not the session type's.
 		const responseIdentity = isResponseVM(element) ? this.rendererOptions.responseIdentity : undefined;
 		templateData.username.textContent = responseIdentity?.label ?? element.username;
-		const hideChatUserIdentity = responseIdentity
+		// An answer is always the chat's agent's, so its icon and name over every answer only repeat what the chat already says.
+		const hideChatUserIdentity = isResponseVM(element) || (responseIdentity
 			? this.isSessionsChat
-			: shouldHideChatUserIdentity(element.username, element.sessionResource, isResponseVM(element), this.isSessionsChat, isSystemInitiatedRequest);
+			: shouldHideChatUserIdentity(element.username, element.sessionResource, false, this.isSessionsChat, isSystemInitiatedRequest));
 		templateData.username.classList.toggle('hidden', hideChatUserIdentity);
 		templateData.avatarContainer.classList.toggle('hidden', hideChatUserIdentity);
 
@@ -3304,6 +3309,53 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 
 	private readonly requestDisclosureState = new WeakMap<IChatRequestViewModel, boolean>();
 
+	/**
+	 * Folds the bubble of a long request to {@link FOLDED_REQUEST_HEIGHT}, fading out at the bottom, with a toggle under
+	 * it to show all of it. A pasted log or a long brief is the user's own words; drawn in full it pushes the answer off
+	 * the screen. Only bubbles a good deal taller than the fold are folded, so unfolding always shows a real difference.
+	 */
+	private foldLongRequest(element: IChatRequestViewModel, bubble: HTMLElement): IDisposable {
+		const store = new DisposableStore();
+		const toggle = dom.$('a.chat-request-fold-toggle', { role: 'button', tabIndex: 0 });
+		const icon = dom.append(toggle, dom.$('span'));
+		const label = dom.append(toggle, dom.$('span'));
+		bubble.after(toggle);
+		store.add(toDisposable(() => {
+			toggle.remove();
+			bubble.classList.remove('chat-request-folded');
+		}));
+
+		const update = () => {
+			// The bubble's own height is capped while folded; its scroll height is that of all its content.
+			const long = bubble.scrollHeight > FOLDED_REQUEST_HEIGHT + FOLDED_REQUEST_SLACK;
+			const unfolded = this.requestUnfoldedState.get(element) ?? false;
+			bubble.classList.toggle('chat-request-folded', long && !unfolded);
+			toggle.style.display = long ? '' : 'none';
+			icon.className = ThemeIcon.asClassName(unfolded ? Codicon.chevronUp : Codicon.chevronDown);
+			label.textContent = unfolded ? localize('requestShowLess', "Show Less") : localize('requestShowMore', "Show More");
+			toggle.setAttribute('aria-expanded', String(unfolded));
+		};
+		const flip = (e: UIEvent) => {
+			e.preventDefault();
+			e.stopPropagation();
+			this.requestUnfoldedState.set(element, !(this.requestUnfoldedState.get(element) ?? false));
+			update();
+		};
+		store.add(dom.addDisposableListener(toggle, dom.EventType.CLICK, flip));
+		store.add(dom.addDisposableListener(toggle, dom.EventType.KEY_DOWN, e => {
+			const event = new StandardKeyboardEvent(e);
+			if (event.equals(KeyCode.Enter) || event.equals(KeyCode.Space)) {
+				flip(e);
+			}
+		}));
+		const resizeObserver = store.add(new dom.DisposableResizeObserver('ChatListItemRenderer.requestFold', () => update()));
+		store.add(resizeObserver.observe(bubble));
+		update();
+		return store;
+	}
+	/** Requests whose long bubble the user unfolded with Show More. */
+	private readonly requestUnfoldedState = new WeakMap<IChatRequestViewModel, boolean>();
+
 	private renderChatRequest(element: IChatRequestViewModel, index: number, templateData: IChatListItemTemplate) {
 		templateData.stickyScrollSource = undefined;
 		templateData.rowContainer.classList.toggle('chat-response-loading', false);
@@ -3548,6 +3600,9 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 
 				if (newPart.domNode && !newPart.domNode.parentElement) {
 					contentContainer.appendChild(newPart.domNode);
+				}
+				if (!isStickyScrollRow && !element.isSystemInitiated && data.kind === 'markdownContent' && newPart.domNode) {
+					templateData.elementDisposables.add(this.foldLongRequest(element, newPart.domNode));
 				}
 				parts.push(newPart);
 				codeBlockStartIndex += newPart.codeblocks?.length ?? 0;

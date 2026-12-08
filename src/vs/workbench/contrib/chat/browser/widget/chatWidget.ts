@@ -530,6 +530,8 @@ export class ChatWidget extends Disposable implements IChatWidget {
 	private readonly chatSuggestNextWidget: ChatSuggestNextWidget;
 
 	private bodyDimension: dom.Dimension | undefined;
+	/** The width the host offered, before {@link maximumWidth} narrowed the body; the list spans it so its scrollbar sits at the host's edge. */
+	private availableWidth: number | undefined;
 	private maximumWidth = 950;
 	private visibleChangeCount = 0;
 	private requestInProgress: IContextKey<boolean>;
@@ -1291,7 +1293,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 
 		this._register(this.chatSuggestNextWidget.onDidChangeHeight(() => {
 			if (this.bodyDimension) {
-				this.layout(this.bodyDimension.height, this.bodyDimension.width);
+				this.layout(this.bodyDimension.height, this.availableWidth ?? this.bodyDimension.width);
 			}
 		}));
 		this._register(this.chatSuggestNextWidget.onDidSelectPrompt(({ handoff, agentId, withAutopilot }) => {
@@ -2106,7 +2108,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 
 		// Trigger layout update
 		if (this.bodyDimension) {
-			this.layout(this.bodyDimension.height, this.bodyDimension.width);
+			this.layout(this.bodyDimension.height, this.availableWidth ?? this.bodyDimension.width);
 		}
 	}
 
@@ -5005,6 +5007,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 	}
 
 	layout(height: number, width: number): void {
+		this.availableWidth = width;
 		width = Math.min(width, this.viewOptions.renderStyle === 'minimal' ? width : this.maximumWidth); // no min width of inline chat
 
 		this.bodyDimension = new dom.Dimension(width, height);
@@ -5035,6 +5038,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 	 * surfaces and must not call {@link ChatInputPart.layout}.
 	 */
 	layoutForInputHeight(height: number, width: number): void {
+		this.availableWidth = width;
 		width = Math.min(width, this.viewOptions.renderStyle === 'minimal' ? width : this.maximumWidth);
 		this.bodyDimension = new dom.Dimension(width, height);
 		this._layoutListForInputHeight();
@@ -5060,7 +5064,13 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		const lastItem = this.listWidget.lastItem;
 
 		const contentHeight = Math.max(0, height - inputHeight - readOnlyBannerHeight - chatSuggestNextWidgetHeight);
-		this.listWidget.layout(contentHeight, width);
+		// The body is centered at `maximumWidth`; the list reaches out to the host's edges so its scrollbar sits there,
+		// while each row keeps its content in the centered column.
+		const listWidth = Math.max(width, this.availableWidth ?? width);
+		const gutter = Math.floor((listWidth - width) / 2);
+		this.listContainer.style.width = gutter > 0 ? `${listWidth}px` : '';
+		this.listContainer.style.marginLeft = gutter > 0 ? `${-gutter}px` : '';
+		this.listWidget.layout(contentHeight, listWidth, width);
 		this.flushPendingListRerender();
 
 		this.welcomeMessageContainer.style.height = `${contentHeight}px`;

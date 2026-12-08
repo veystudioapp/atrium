@@ -15,9 +15,10 @@ import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import * as os from 'os';
 import { writeSync } from 'fs';
+import { SymlinkSupport } from '../../../base/node/pfs.js';
 import { getHeapStatistics } from 'node:v8';
 import * as inspector from 'inspector';
-import { AgentHostClaudeAgentEnabledEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
+import { AgentHostClaudeAgentEnabledEnvVar, AgentHostClaudeSdkRootEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
 import { AgentHostCodexEnabledConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { AGENT_HOST_ENDPOINT_REGISTRY_SCHEMA_VERSION, IAgentHostEndpointMetadata } from '../common/agentHostEndpointRegistry.js';
 import { PROTOCOL_VERSION } from '../common/state/protocol/version/registry.js';
@@ -168,6 +169,16 @@ async function startAgentHost(): Promise<void> {
 		disposables.add(registerDevConsoleLogForwarder(logService));
 	}
 	logService.info('Agent Host process started successfully');
+
+	// Built apps may bundle the Claude agent SDK (see `getBundledClaudeAgentSdk`
+	// in `build/gulpfile.vscode.ts`). Use it unless an explicit root is set.
+	if (environmentService.isBuilt && !process.env[AgentHostClaudeSdkRootEnvVar]) {
+		const bundledClaudeSdkRoot = join(environmentService.appRoot, 'agent-sdks', 'claude');
+		if (await SymlinkSupport.existsDirectory(bundledClaudeSdkRoot)) {
+			process.env[AgentHostClaudeSdkRootEnvVar] = bundledClaudeSdkRoot;
+			logService.info(`Using bundled Claude agent SDK at ${bundledClaudeSdkRoot}`);
+		}
+	}
 
 	// Create the real service implementation that lives in this process
 	let runtime!: IAgentHostRuntime;

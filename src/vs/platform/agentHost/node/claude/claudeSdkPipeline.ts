@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { AgentInfo, McpServerStatus, PermissionMode, Query, SDKUserMessage, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
+import type { AgentInfo, McpServerStatus, PermissionMode, Query, SDKControlGetContextUsageResponse, SDKUserMessage, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, IReference, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -17,6 +17,7 @@ import type { IAgentHostClientTelemetryContext } from '../../common/agentHostTel
 import { ISessionDatabase } from '../../common/sessionDataService.js';
 import { ActionType } from '../../common/state/sessionActions.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
+import { type AgentHostStateManager, IAgentHostStateManager } from '../agentHostStateManager.js';
 import { ClaudePromptQueue, IPendingSdkMessage } from './claudePromptQueue.js';
 import { ClaudeSdkMessageRouter } from './claudeSdkMessageRouter.js';
 import type { SubagentRegistry } from './claudeSubagentRegistry.js';
@@ -254,7 +255,7 @@ export class ClaudeSdkPipeline extends Disposable {
 	constructor(
 		readonly sessionId: string,
 		readonly chatChannelUri: URI,
-		owner: IAgentChatOwnerRef,
+		private readonly _owner: IAgentChatOwnerRef,
 		resource: URI,
 		warm: WarmQuery,
 		abortController: AbortController,
@@ -263,6 +264,7 @@ export class ClaudeSdkPipeline extends Disposable {
 		clientTools: SessionClientToolsModel | undefined = undefined,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@ILogService private readonly _logService: ILogService,
+		@IAgentHostStateManager private readonly _stateManager: AgentHostStateManager,
 	) {
 		super();
 		this._warm = warm;
@@ -278,7 +280,7 @@ export class ClaudeSdkPipeline extends Disposable {
 			id: pendingId,
 		})));
 		this._router = this._register(instantiationService.createInstance(
-			ClaudeSdkMessageRouter, chatChannelUri, owner, resource, dbRef, subagents, clientTools,
+			ClaudeSdkMessageRouter, chatChannelUri, _owner, resource, dbRef, subagents, clientTools,
 		));
 		this._register(this._router.onDidProduceSignal(s => this._onDidProduceSignal.fire(s)));
 		// Dispose chain → abort → SDK cleanup. Reads the *current*
@@ -737,6 +739,25 @@ export class ClaudeSdkPipeline extends Disposable {
 	 * rethrow); other errors propagate to the void caller's `.catch` for
 	 * logging.
 	 */
+	/**
+	 * Asks the CLI how full the context window is, as `/context` does, and publishes it on the session so the composer's
+	 * context meter can show it. Claude models do not advertise a window size, so without this the meter stays hidden.
+	 * Asked once a turn rather than per message: it is a control request. A failure keeps the last reading.
+	 */
+	private async _publishContextUsage(query: Query): Promise<void> {
+		try {
+			const usage = toContextUsageMeta(await query.getContextUsage());
+			if (!usage || this._query !== query || this._store.isDisposed) {
+				return;
+			}
+			const owner = this._owner.get().toString();
+			const meta = this._stateManager.getSessionState(owner)?._meta;
+			this._stateManager.setSessionMeta(owner, { ...meta, [CONTEXT_USAGE_META_KEY]: usage });
+		} catch (err) {
+			this._logService.trace(`[ClaudeSdkPipeline:${this.sessionId}] getContextUsage failed: ${err}`);
+		}
+	}
+
 	private async _processMessages(): Promise<void> {
 		const query = this._query;
 		const signal = this._abortController.signal;
@@ -787,6 +808,7 @@ export class ClaudeSdkPipeline extends Disposable {
 								duration: Math.max(0, completed.stopWatch.elapsed()),
 							},
 						});
+						void this._publishContextUsage(query);
 					}
 				}
 			}
@@ -818,4 +840,40 @@ export class ClaudeSdkPipeline extends Disposable {
 			}
 		}
 	}
+}
+
+/** The session `_meta` key the workbench reads the context window usage from (see `readCopilotContextUsage`). */
+const CONTEXT_USAGE_META_KEY = 'copilot.usageInfo';
+
+type ContextUsageCategoryId = NonNullable<SDKControlGetContextUsageResponse['categories'][number]['id']>;
+
+const systemCategories: ReadonlySet<ContextUsageCategoryId> = new Set(['system_prompt', 'memory_files', 'skills', 'custom_agents', 'mcp_instructions']);
+const toolCategories: ReadonlySet<ContextUsageCategoryId> = new Set(['system_tools', 'mcp_tools']);
+
+/**
+ * The CLI's context usage as the session meta the workbench reads. The limit is the auto-compact threshold when
+ * auto-compaction is on, since that is when the conversation gets summarised, and the full window otherwise.
+ */
+function toContextUsageMeta(usage: SDKControlGetContextUsageResponse): Record<string, number> | undefined {
+	const currentTokens = Math.round(usage.totalTokens);
+	const tokenLimit = Math.round(usage.isAutoCompactEnabled && usage.autoCompactThreshold ? usage.autoCompactThreshold : (usage.rawMaxTokens || usage.maxTokens));
+	if (!Number.isFinite(currentTokens) || currentTokens < 0 || !Number.isFinite(tokenLimit) || tokenLimit <= 0) {
+		return undefined;
+	}
+	let systemTokens = 0;
+	let toolDefinitionsTokens = 0;
+	let conversationTokens = 0;
+	for (const category of usage.categories) {
+		if (category.kind !== 'used' || !category.id) {
+			continue;
+		}
+		if (systemCategories.has(category.id)) {
+			systemTokens += category.tokens;
+		} else if (toolCategories.has(category.id)) {
+			toolDefinitionsTokens += category.tokens;
+		} else if (category.id === 'messages') {
+			conversationTokens += category.tokens;
+		}
+	}
+	return { currentTokens, tokenLimit, messagesLength: 0, systemTokens: Math.round(systemTokens), toolDefinitionsTokens: Math.round(toolDefinitionsTokens), conversationTokens: Math.round(conversationTokens) };
 }

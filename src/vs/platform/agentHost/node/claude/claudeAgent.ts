@@ -191,7 +191,8 @@ export function fromSdkModelInfo(m: ModelInfo, provider: AgentProvider): IAgentM
 		// ids are SDK format end to end; `toSdkModelId` is identity at this seam.
 		id: m.value,
 		name: isSdkDefaultModel(m) ? localize('claudeAgent.inheritModel', "Inherit") : getVersionedModelName(m),
-		supportsVision: false,
+		// Every Claude model the SDK lists accepts image input.
+		supportsVision: true,
 		...(configSchema ? { configSchema } : {}),
 	};
 }

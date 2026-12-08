@@ -88,6 +88,85 @@
 	color: var(--vscode-activityBar-foreground);
 }
 
+/* Dragging a project to reorder: the one in hand dims, and a line before or after the target marks where it goes */
+.monaco-workbench .activitybar .projects-bar .project-item.dragging {
+	opacity: 0.4;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item.drop-before::after,
+.monaco-workbench .activitybar .projects-bar .project-item.drop-after::after {
+	content: '';
+	position: absolute;
+	left: 25%;
+	right: 25%;
+	height: 2px;
+	border-radius: var(--vscode-cornerRadius-circle, 9999px);
+	background-color: var(--vscode-activityBar-dropBorder, var(--vscode-focusBorder));
+	pointer-events: none;
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item.drop-before::after {
+	top: calc(var(--projects-bar-item-gap) / -2 - 1px);
+}
+
+.monaco-workbench .activitybar .projects-bar .project-item.drop-after::after {
+	bottom: calc(var(--projects-bar-item-gap) / -2 - 1px);
+}
+
+/* A count over the avatar's corner for the chats waiting on the user */
+.monaco-workbench .activitybar .projects-bar .project-activity.needs-input {
+	position: absolute;
+	top: 0;
+	right: calc(50% - (var(--projects-bar-item-size) - 6px) / 2 - 4px);
+	box-sizing: border-box;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 var(--vscode-spacing-size40, 4px);
+	border-radius: var(--vscode-cornerRadius-circle, 9999px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+	box-shadow: 0 0 0 2px var(--vscode-activityBar-background);
+	font-size: var(--vscode-fontSize-label3, 9px);
+	font-weight: var(--vscode-fontWeight-semiBold, 600);
+	font-variant-numeric: tabular-nums;
+	color: var(--vscode-activityBarBadge-foreground);
+	background-color: var(--vscode-activityBarBadge-background);
+}
+
+/* While a chat runs, a comet of light turns around the avatar: a conic gradient that fades into its own tail, cut to a ring */
+.monaco-workbench .activitybar .projects-bar .project-activity-ring {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: var(--projects-bar-item-size);
+	height: var(--projects-bar-item-size);
+	margin: calc(var(--projects-bar-item-size) / -2) 0 0 calc(var(--projects-bar-item-size) / -2);
+	border-radius: 50%;
+	pointer-events: none;
+	background: conic-gradient(from 0deg, transparent 0deg, transparent 90deg, color-mix(in srgb, var(--vscode-progressBar-background) 40%, transparent) 220deg, var(--vscode-progressBar-background) 350deg, transparent 360deg);
+	mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 2px));
+	animation: project-activity-turn 1.1s linear infinite;
+}
+
+/* The active project's own ring sits under the turning one, so the two do not fight */
+.monaco-workbench .activitybar .projects-bar .project-item.active:has(.project-activity-ring) .project-avatar {
+	box-shadow: none;
+}
+
+@keyframes project-activity-turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* Without motion, the ring stays still and full, so the project still reads as busy */
+.monaco-workbench.monaco-reduce-motion .activitybar .projects-bar .project-activity-ring {
+	animation: none;
+	background: var(--vscode-progressBar-background);
+}
+
 /* With projects on top, the view containers go to the bottom, set apart from the projects by a line */
 .monaco-workbench .activitybar > .content.has-projects > .composite-bar {
 	margin-top: auto;

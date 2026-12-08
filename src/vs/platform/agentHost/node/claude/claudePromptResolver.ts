@@ -25,8 +25,9 @@ import { MessageAttachmentKind, type MessageAttachment } from '../../common/stat
  * only; the selected text is not included inline.
  *
  * Resource attachments and simple attachments with model representations
- * are honoured today. Embedded resources are dropped because the current
- * Claude path does not have a place to consume them.
+ * are honoured today. Embedded images (pasted or dropped into the chat
+ * input) become image blocks placed after the prompt text; other embedded
+ * resources are dropped because the Claude path has no place to consume them.
  */
 export function resolvePromptToContentBlocks(
 	prompt: string,
@@ -39,6 +40,7 @@ export function resolvePromptToContentBlocks(
 	const refLines: string[] = [];
 	const simpleBlocks: string[] = [];
 	const feedbackBlocks: string[] = [];
+	const imageBlocks: Anthropic.ImageBlockParam[] = [];
 	for (const att of attachments) {
 		if (isAgentFeedbackAnnotationsAttachment(att)) {
 			const rendered = renderAgentFeedbackAnnotationsAttachment(att);
@@ -50,6 +52,12 @@ export function resolvePromptToContentBlocks(
 		if (att.type === MessageAttachmentKind.Simple) {
 			if (att.modelRepresentation) {
 				simpleBlocks.push(att.modelRepresentation);
+			}
+			continue;
+		}
+		if (att.type === MessageAttachmentKind.EmbeddedResource) {
+			if (isSupportedImageMediaType(att.contentType)) {
+				imageBlocks.push({ type: 'image', source: { type: 'base64', media_type: att.contentType, data: att.data } });
 			}
 			continue;
 		}
@@ -69,6 +77,7 @@ export function resolvePromptToContentBlocks(
 			refLines.push(`- ${uriToString(uri)}${readonlySuffix}`);
 		}
 	}
+	blocks.push(...imageBlocks);
 	if (feedbackBlocks.length > 0) {
 		blocks.push({
 			type: 'text',
@@ -93,6 +102,15 @@ export function resolvePromptToContentBlocks(
 			'</system-reminder>',
 	});
 	return blocks;
+}
+
+type ImageMediaType = Anthropic.Base64ImageSource['media_type'];
+
+const supportedImageMediaTypes: ReadonlySet<string> = new Set<ImageMediaType>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/** Whether the Messages API accepts `contentType` as a base64 image. */
+function isSupportedImageMediaType(contentType: string): contentType is ImageMediaType {
+	return supportedImageMediaTypes.has(contentType);
 }
 
 function uriToString(uri: URI): string {

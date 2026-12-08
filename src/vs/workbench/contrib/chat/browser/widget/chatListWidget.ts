@@ -1877,11 +1877,13 @@ export class ChatListWidget extends Disposable {
 	}
 
 	/**
-	 * Layout the list.
+	 * Layout the list. With a `contentWidth` narrower than `width`, the list (and so its scrollbar) spans `width` while
+	 * each row centers its content in `contentWidth`.
 	 */
-	layout(height: number, width: number): void {
+	layout(height: number, width: number, contentWidth = width): void {
+		this._container.style.setProperty('--chat-list-gutter', `${Math.max(0, Math.floor((width - contentWidth) / 2))}px`);
 		this._tree.layout(height, width);
-		this._renderer.layout(width ?? this._container.clientWidth);
+		this._renderer.layout(Math.min(width, contentWidth));
 		this.updateBottomPadding();
 		this.updateStickyProgress();
 		this._tree.refreshStickyScroll();

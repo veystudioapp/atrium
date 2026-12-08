@@ -5,10 +5,14 @@
 
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { isEqualOrParent } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { IProjectsService } from '../../../services/projects/common/projects.js';
+import { IProjectActivity, IProjectsService, ProjectActivityKind } from '../../../services/projects/common/projects.js';
+import { AgentSessionStatus } from '../../chat/browser/agentSessions/agentSessionsModel.js';
+import { getAgentSessionWorktreeFolder } from '../../chat/browser/agentSessions/agentSessionsFilter.js';
+import { IAgentSessionsService } from '../../chat/browser/agentSessions/agentSessionsService.js';
 import { ISCMRepository, ISCMViewService } from '../../scm/common/scm.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -55,6 +59,66 @@ class ProjectSourceControlContribution extends Disposable implements IWorkbenchC
 }
 
 registerWorkbenchContribution2(ProjectSourceControlContribution.ID, ProjectSourceControlContribution, WorkbenchPhase.AfterRestored);
+
+/**
+ * Tells the projects what their chats are doing, for the badges of the projects bar: how many wait on the user, else
+ * how many are running. A chat belongs to the project it works in, or to the one holding the repository of its worktree.
+ */
+class ProjectChatActivityContribution extends Disposable implements IWorkbenchContribution {
+
+	static readonly ID = 'workbench.contrib.projectChatActivity';
+
+	private readonly updateScheduler = this._register(new RunOnceScheduler(() => this.update(), 100));
+
+	constructor(
+		@IProjectsService private readonly projectsService: IProjectsService,
+		@IAgentSessionsService private readonly agentSessionsService: IAgentSessionsService,
+		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
+	) {
+		super();
+
+		this._register(this.agentSessionsService.model.onDidChangeSessions(() => this.updateScheduler.schedule()));
+		this._register(autorun(reader => {
+			this.projectsService.projects.read(reader);
+			this.updateScheduler.schedule();
+		}));
+		this.update();
+	}
+
+	private update(): void {
+		const extUri = this.uriIdentityService.extUri;
+		const projects = this.projectsService.projects.get();
+		const counts = new Map<string, { needsInput: number; running: number }>();
+		for (const session of this.agentSessionsService.model.sessions) {
+			if (session.isArchived() || (session.status !== AgentSessionStatus.NeedsInput && session.status !== AgentSessionStatus.InProgress)) {
+				continue;
+			}
+			const worktree = getAgentSessionWorktreeFolder(session);
+			const project = worktree && projects.find(project => extUri.isEqualOrParent(worktree.folder, project.uri) || extUri.isEqualOrParent(worktree.repository, project.uri));
+			if (!project) {
+				continue;
+			}
+			const key = project.uri.toString();
+			const count = counts.get(key) ?? { needsInput: 0, running: 0 };
+			if (session.status === AgentSessionStatus.NeedsInput) {
+				count.needsInput++;
+			} else {
+				count.running++;
+			}
+			counts.set(key, count);
+		}
+
+		const activities = new Map<string, IProjectActivity>();
+		for (const [key, count] of counts) {
+			activities.set(key, count.needsInput > 0
+				? { kind: ProjectActivityKind.NeedsInput, count: count.needsInput }
+				: { kind: ProjectActivityKind.Running, count: count.running });
+		}
+		this.projectsService.setActivities(activities);
+	}
+}
+
+registerWorkbenchContribution2(ProjectChatActivityContribution.ID, ProjectChatActivityContribution, WorkbenchPhase.AfterRestored);
 
 /**
  * Gives every project its own editor tabs: switching projects saves the tabs of the project being left and restores the

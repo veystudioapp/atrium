@@ -4,9 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as dom from '../../../../../../base/browser/dom.js';
+import type { IHoverWidget } from '../../../../../../base/browser/ui/hover/hover.js';
 import { getDefaultHoverDelegate } from '../../../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { disposableTimeout } from '../../../../../../base/common/async.js';
-import { Disposable, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Codicon } from '../../../../../../base/common/codicons.js';
+import { ThemeIcon } from '../../../../../../base/common/themables.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import { CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, getClaudePlanUsageHeadline, readClaudePlanUsage, type IClaudePlanUsage, type IClaudePlanUsageWindow } from '../../../../../../platform/agentHost/common/claudePlanUsage.js';
@@ -21,15 +24,23 @@ const STALE_AFTER_MS = 60_000;
 /** An ask that gets no answer stops counting as in flight after this, so a click can ask again. */
 const REFRESH_GIVE_UP_MS = 30_000;
 
+const $ = dom.$;
+
 /**
- * The composer's meter of the claude.ai plan's rate limits: the five-hour window (or the fullest one) as a percent and
- * a bar, every window with its reset in the hover. Shown in Claude chats only. Clicking asks the CLI again.
+ * The composer's meter of the claude.ai plan's rate limits, beside the context usage: a gauge, the five-hour window
+ * (or the fullest one) as a bar and a percent, and a panel on click with every window, when it resets, and Refresh.
+ * Shown in Claude chats only, and only once the CLI has answered: a meter at 0% would claim a window nobody measured.
  */
 export class ClaudePlanUsageWidget extends Disposable {
 
 	readonly domNode: HTMLElement;
-	private readonly _label: HTMLElement;
+	private readonly _name: HTMLElement;
 	private readonly _fill: HTMLElement;
+	private readonly _percent: HTMLElement;
+
+	/** The open panel's body, re-rendered in place when a refresh answers, and the hover showing it. */
+	private _details: { readonly element: HTMLElement; hover?: IHoverWidget } | undefined;
+	private readonly _detailsDisposables = this._register(new DisposableStore());
 
 	private _usage: IClaudePlanUsage | undefined;
 	private _visible = false;
@@ -38,24 +49,26 @@ export class ClaudePlanUsageWidget extends Disposable {
 
 	constructor(
 		@IAgentHostService private readonly _agentHostService: IAgentHostService,
-		@IHoverService hoverService: IHoverService,
+		@IHoverService private readonly _hoverService: IHoverService,
 	) {
 		super();
-		this.domNode = dom.$('.chat-plan-usage-widget', { role: 'button', tabIndex: 0 });
-		const bar = dom.append(this.domNode, dom.$('.chat-plan-usage-bar'));
-		this._fill = dom.append(bar, dom.$('.chat-plan-usage-bar-fill'));
-		this._label = dom.append(this.domNode, dom.$('span.chat-plan-usage-label'));
+		this.domNode = $('.chat-plan-usage-widget', { role: 'button', tabIndex: 0, 'aria-haspopup': 'dialog' });
+		dom.append(this.domNode, $(`span${ThemeIcon.asCSSSelector(Codicon.dashboard)}`));
+		this._name = dom.append(this.domNode, $('span.chat-plan-usage-name'));
+		const bar = dom.append(this.domNode, $('.chat-plan-usage-bar'));
+		this._fill = dom.append(bar, $('.chat-plan-usage-bar-fill'));
+		this._percent = dom.append(this.domNode, $('span.chat-plan-usage-percent'));
 		dom.hide(this.domNode);
 
-		this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('element'), this.domNode, () => this._getHoverText()));
+		this._register(_hoverService.setupManagedHover(getDefaultHoverDelegate('element'), this.domNode, () => this._getTitle()));
 		this._register(dom.addDisposableListener(this.domNode, dom.EventType.CLICK, e => {
 			e.stopPropagation();
-			this.refresh();
+			this._showDetails();
 		}));
 		this._register(dom.addDisposableListener(this.domNode, dom.EventType.KEY_DOWN, e => {
 			if (e.key === 'Enter' || e.key === ' ') {
 				e.preventDefault();
-				this.refresh();
+				this._showDetails();
 			}
 		}));
 
@@ -96,6 +109,7 @@ export class ClaudePlanUsageWidget extends Disposable {
 		if (!refreshing) {
 			this._refreshGiveUp.clear();
 		}
+		this._renderDetails();
 	}
 
 	private _update(usage: IClaudePlanUsage | undefined): void {
@@ -107,37 +121,115 @@ export class ClaudePlanUsageWidget extends Disposable {
 	}
 
 	private _render(): void {
-		const headline = this._usage?.available ? getClaudePlanUsageHeadline(this._usage.windows) : undefined;
-		if (!this._visible || !headline) {
+		this._renderDetails();
+		const usage = this._usage;
+		if (!this._visible || !usage || (!usage.available && !usage.error)) {
 			dom.hide(this.domNode);
 			return;
 		}
 		dom.show(this.domNode);
+		const headline = getClaudePlanUsageHeadline(usage.windows);
+		this.domNode.classList.toggle('warn', !!headline && headline.utilization >= 80 && headline.utilization < 95);
+		this.domNode.classList.toggle('high', !!headline && headline.utilization >= 95);
+		this.domNode.classList.toggle('empty', !headline);
+		if (!headline) {
+			this._name.textContent = localize('claudePlanUsage.usage', "Usage");
+			this._percent.textContent = '';
+			this.domNode.setAttribute('aria-label', localize('claudePlanUsage.title', "Plan Usage"));
+			return;
+		}
 		const percent = Math.round(headline.utilization);
-		this._label.textContent = localize('claudePlanUsage.label', "{0} {1}%", getShortWindowName(headline.id), percent);
-		this._fill.style.width = `${percent}%`;
-		this.domNode.classList.toggle('warn', headline.utilization >= 80 && headline.utilization < 95);
-		this.domNode.classList.toggle('high', headline.utilization >= 95);
+		this._name.textContent = getShortWindowName(headline.id);
+		this._fill.style.width = `${Math.min(100, Math.max(0, headline.utilization))}%`;
+		this._percent.textContent = localize('claudePlanUsage.percent', "{0}%", percent);
 		this.domNode.setAttribute('aria-label', localize('claudePlanUsage.ariaLabel', "{0} used: {1}%", getWindowName(headline.id), percent));
 	}
 
-	private _getHoverText(): string {
+	/** `5-hour limit: 42% · resets in 3h 8m` on hover, so a glance needs no click. */
+	private _getTitle(): string {
+		const headline = this._usage ? getClaudePlanUsageHeadline(this._usage.windows) : undefined;
+		return headline ? getWindowLine(headline, Date.now()) : localize('claudePlanUsage.title', "Plan Usage");
+	}
+
+	private _showDetails(): void {
+		const details: { readonly element: HTMLElement; hover?: IHoverWidget } = { element: $('.chat-plan-usage-details') };
+		this._details = details;
+		this._renderDetails();
+		details.hover = this._hoverService.showInstantHover({
+			content: details.element,
+			target: this.domNode,
+			appearance: { showPointer: true, compact: true },
+			persistence: { hideOnHover: false, sticky: true },
+			trapFocus: true,
+		}, true);
+		if (!details.hover) {
+			this._details = undefined;
+		}
+	}
+
+	private _renderDetails(): void {
+		this._detailsDisposables.clear();
+		if (this._details?.hover?.isDisposed) {
+			this._details = undefined;
+		}
+		const details = this._details?.element;
 		const usage = this._usage;
-		if (!usage) {
-			return '';
+		if (!details) {
+			return;
+		}
+		dom.clearNode(details);
+
+		const header = dom.append(details, $('.chat-plan-usage-details-header'));
+		const title = dom.append(header, $('span.chat-plan-usage-details-title'));
+		title.textContent = localize('claudePlanUsage.title', "Plan Usage");
+		const plan = usage?.subscription ? usage.subscription.charAt(0).toUpperCase() + usage.subscription.slice(1) : undefined;
+		if (plan) {
+			dom.append(title, $('span.chat-plan-usage-details-plan')).textContent = plan;
+		}
+		const refreshIcon = this._refreshing ? ThemeIcon.modify(Codicon.loading, 'spin') : Codicon.refresh;
+		const refresh = dom.append(header, $(`a.chat-plan-usage-details-refresh${ThemeIcon.asCSSSelector(refreshIcon)}`, {
+			role: 'button',
+			tabIndex: 0,
+			'aria-label': localize('claudePlanUsage.refresh', "Refresh"),
+			title: localize('claudePlanUsage.refresh', "Refresh"),
+		}));
+		refresh.classList.toggle('disabled', this._refreshing);
+		const onRefresh = (e: Event) => {
+			e.preventDefault();
+			e.stopPropagation();
+			this.refresh();
+		};
+		this._detailsDisposables.add(dom.addDisposableListener(refresh, dom.EventType.CLICK, onRefresh));
+		this._detailsDisposables.add(dom.addDisposableListener(refresh, dom.EventType.KEY_DOWN, e => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				onRefresh(e);
+			}
+		}));
+
+		const body = dom.append(details, $('.chat-plan-usage-details-body'));
+		if (usage?.error) {
+			dom.append(body, $('.chat-plan-usage-details-message.error')).textContent = usage.error;
+			return;
+		}
+		if (!usage || usage.windows.length === 0) {
+			dom.append(body, $('.chat-plan-usage-details-message')).textContent = localize('claudePlanUsage.noWindows', "Claude reported no usage limits for this account.");
+			return;
 		}
 		const now = Date.now();
-		const lines: string[] = [];
-		const plan = usage.subscription ? usage.subscription.charAt(0).toUpperCase() + usage.subscription.slice(1) : undefined;
-		lines.push(plan ? localize('claudePlanUsage.titleWithPlan', "Claude {0} Plan Usage", plan) : localize('claudePlanUsage.title', "Claude Plan Usage"));
 		for (const window of usage.windows) {
-			lines.push(getWindowLine(window, now));
+			const row = dom.append(body, $('.chat-plan-usage-window'));
+			row.classList.toggle('warn', window.utilization >= 80 && window.utilization < 95);
+			row.classList.toggle('high', window.utilization >= 95);
+			const line = dom.append(row, $('.chat-plan-usage-window-line'));
+			dom.append(line, $('span.chat-plan-usage-window-name')).textContent = getWindowName(window.id);
+			dom.append(line, $('span.chat-plan-usage-window-percent')).textContent = localize('claudePlanUsage.percent', "{0}%", Math.round(window.utilization));
+			const bar = dom.append(row, $('.chat-plan-usage-window-bar'));
+			dom.append(bar, $('.chat-plan-usage-window-bar-fill')).style.width = `${Math.min(100, Math.max(0, window.utilization))}%`;
+			const reset = getResetText(window.resetsAt, now);
+			if (reset) {
+				dom.append(row, $('.chat-plan-usage-window-reset')).textContent = reset;
+			}
 		}
-		if (usage.error) {
-			lines.push(usage.error);
-		}
-		lines.push(localize('claudePlanUsage.clickToRefresh', "Click to refresh"));
-		return lines.join('\n');
 	}
 }
 

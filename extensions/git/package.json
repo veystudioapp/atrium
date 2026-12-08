@@ -455,6 +455,18 @@
         "enablement": "!operationInProgress"
       },
       {
+        "command": "git.generateCommitMessage",
+        "title": "%command.generateCommitMessage%",
+        "icon": "$(sparkle)",
+        "category": "Git",
+        "enablement": "!operationInProgress"
+      },
+      {
+        "command": "git.configureCommitMessageRules",
+        "title": "%command.configureCommitMessageRules%",
+        "category": "Git"
+      },
+      {
         "command": "git.commitMessageAccept",
         "title": "%command.commitMessageAccept%",
         "category": "Git"
@@ -1917,6 +1929,12 @@
         {
           "command": "git.repositories.stashCopyBranchName",
           "when": "false"
+        }
+      ],
+      "scm/inputBox": [
+        {
+          "command": "git.generateCommitMessage",
+          "when": "scmProvider == git"
         }
       ],
       "scm/title": [
@@ -3658,6 +3676,19 @@
           "type": "boolean",
           "description": "%config.showPushSuccessNotification%",
           "default": false
+        },
+        "git.commitMessageGeneration.rules": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "editPresentation": "multilineText",
+          "markdownDescription": "%config.commitMessageGeneration.rules%"
+        },
+        "git.commitMessageGeneration.model": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "%config.commitMessageGeneration.model%"
         },
         "git.inputValidation": {
           "type": "boolean",

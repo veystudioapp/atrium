@@ -5,7 +5,7 @@
 
 import * as os from 'os';
 import * as path from 'path';
-import { Command, commands, Disposable, MessageOptions, Position, QuickPickItem, Range, SourceControlResourceState, TextDocumentShowOptions, TextEditor, Uri, ViewColumn, window, workspace, WorkspaceEdit, WorkspaceFolder, TimelineItem, env, Selection, TextDocumentContentProvider, InputBoxValidationSeverity, TabInputText, TabInputTextDiff, TabInputTextMerge, QuickPickItemKind, TextDocument, LogOutputChannel, l10n, Memento, UIKind, QuickInputButton, ThemeIcon, SourceControlHistoryItem, SourceControl, InputBoxValidationMessage, Tab, TabInputCustom, TabInputNotebook, TabInputNotebookDiff, QuickInputButtonLocation, languages, SourceControlArtifact, ProgressLocation } from 'vscode';
+import { CancellationToken, CancellationTokenSource, Command, commands, Disposable, MessageOptions, Position, QuickPickItem, Range, SourceControlResourceState, TextDocumentShowOptions, TextEditor, Uri, ViewColumn, window, workspace, WorkspaceEdit, WorkspaceFolder, TimelineItem, env, Selection, TextDocumentContentProvider, InputBoxValidationSeverity, TabInputText, TabInputTextDiff, TabInputTextMerge, QuickPickItemKind, TextDocument, LogOutputChannel, l10n, Memento, UIKind, QuickInputButton, ThemeIcon, SourceControlHistoryItem, SourceControl, InputBoxValidationMessage, Tab, TabInputCustom, TabInputNotebook, TabInputNotebookDiff, QuickInputButtonLocation, languages, SourceControlArtifact, ProgressLocation } from 'vscode';
 import TelemetryReporter from '@vscode/extension-telemetry';
 import type { CommitOptions, RemoteSourcePublisher, Remote, Branch, Ref } from './api/git';
 import { ForcePushMode, GitErrorCodes, RefType, Status } from './api/git.constants';
@@ -16,6 +16,7 @@ import { DiffEditorSelectionHunkToolbarContext, LineChange, applyLineChanges, ge
 import { fromGitUri, toGitUri, isGitUri, toMergeUris, toMultiFileDiffEditorUris } from './uri';
 import { coalesce, DiagnosticSeverityConfig, dispose, fromNow, getHistoryItemDisplayName, getStashDescription, grep, isDefined, isDescendant, isLinuxSnap, isRemote, isWindows, pathEquals, relativePath, subject, toDiagnosticSeverity, truncate } from './util';
 import { GitTimelineItem } from './timelineProvider';
+import { generateCommitMessage } from './commitMessageGenerator';
 import { ApiRepository } from './api/api1';
 import { getRemoteSourceActions, pickRemoteSource } from './remoteSource';
 import { RemoteSourceAction } from './typings/git-base';
@@ -2690,6 +2691,34 @@ export class CommandCenter {
 	@command('git.commitAllAmend', { repository: true })
 	async commitAllAmend(repository: Repository): Promise<void> {
 		await this.commitWithAnyInput(repository, { all: true, amend: true });
+	}
+
+	@command('git.generateCommitMessage', { repository: true })
+	async generateCommitMessage(repository: Repository, _context?: unknown, token?: unknown): Promise<void> {
+		// The commit message box passes a token that cancels when its Stop is pressed; the command palette passes none.
+		const ownTokenSource = isCancellationToken(token) ? undefined : new CancellationTokenSource();
+		const cancellation = isCancellationToken(token) ? token : ownTokenSource!.token;
+		try {
+			const message = await window.withProgress(
+				{ location: ProgressLocation.SourceControl, title: l10n.t('Generating commit message...') },
+				() => generateCommitMessage(repository, cancellation));
+			if (message && !cancellation.isCancellationRequested) {
+				repository.inputBoxValue = message;
+			}
+		} catch (error) {
+			const configure = l10n.t('Configure Commit Message Rules');
+			const choice = await window.showErrorMessage(l10n.t('Could not generate a commit message: {0}', error instanceof Error ? error.message : String(error)), configure);
+			if (choice === configure) {
+				await this.configureCommitMessageRules();
+			}
+		} finally {
+			ownTokenSource?.dispose();
+		}
+	}
+
+	@command('git.configureCommitMessageRules')
+	async configureCommitMessageRules(): Promise<void> {
+		await commands.executeCommand('workbench.action.openSettings', 'git.commitMessageGeneration');
 	}
 
 	@command('git.commitMessageAccept')
@@ -5889,4 +5918,8 @@ export class CommandCenter {
 	dispose(): void {
 		this.disposables.forEach(d => d.dispose());
 	}
+}
+
+function isCancellationToken(value: unknown): value is CancellationToken {
+	return !!value && typeof value === 'object' && typeof (value as CancellationToken).onCancellationRequested === 'function';
 }

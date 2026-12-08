@@ -10,6 +10,18 @@ import { IWorkspaceFolder } from '../../../../platform/workspace/common/workspac
 
 export const IProjectsService = createDecorator<IProjectsService>('projectsService');
 
+/** What the chats of a project are doing, the most pressing first: one waits on the user, or one is running. */
+export const enum ProjectActivityKind {
+	NeedsInput = 'needsInput',
+	Running = 'running',
+}
+
+/** The badge a project's avatar carries: what its chats are doing, and how many of them. */
+export interface IProjectActivity {
+	readonly kind: ProjectActivityKind;
+	readonly count: number;
+}
+
 /**
  * The projects of a window: each folder of its workspace is a project, and one of them is active. Views that show one
  * project at a time, such as the Explorer and Source Control, show the active project, and new terminals start in it.
@@ -25,4 +37,10 @@ export interface IProjectsService {
 
 	/** Makes the project of the given folder the active one. Does nothing for a folder that is no project of the window. */
 	setActiveProject(folder: URI): void;
+
+	/** What the chats of each project are doing, by the string of the project's folder; a project without any is absent. */
+	readonly activities: IObservable<ReadonlyMap<string, IProjectActivity>>;
+
+	/** Replaces what the chats of the projects are doing, as reported by the chat sessions. */
+	setActivities(activities: ReadonlyMap<string, IProjectActivity>): void;
 }

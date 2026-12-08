@@ -10,7 +10,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
-import { IProjectsService } from './projects.js';
+import { IProjectActivity, IProjectsService } from './projects.js';
 
 const ACTIVE_PROJECT_STORAGE_KEY = 'workbench.projects.activeProject';
 
@@ -29,6 +29,9 @@ export class ProjectsService extends Disposable implements IProjectsService {
 		const activeFolder = this._activeFolder.read(reader);
 		return projects.find(project => isEqual(project.uri, activeFolder)) ?? projects[0];
 	});
+
+	private readonly _activities = observableValue<ReadonlyMap<string, IProjectActivity>>(this, new Map());
+	readonly activities: IObservable<ReadonlyMap<string, IProjectActivity>> = this._activities;
 
 	constructor(
 		@IWorkspaceContextService private readonly contextService: IWorkspaceContextService,
@@ -65,6 +68,17 @@ export class ProjectsService extends Disposable implements IProjectsService {
 
 		this._activeFolder.set(project.uri, undefined);
 		this.storageService.store(ACTIVE_PROJECT_STORAGE_KEY, project.uri.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	}
+
+	setActivities(activities: ReadonlyMap<string, IProjectActivity>): void {
+		const current = this._activities.get();
+		const unchanged = current.size === activities.size && [...activities].every(([key, activity]) => {
+			const previous = current.get(key);
+			return previous?.kind === activity.kind && previous.count === activity.count;
+		});
+		if (!unchanged) {
+			this._activities.set(activities, undefined);
+		}
 	}
 }
 
