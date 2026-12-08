@@ -976,7 +976,11 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		const sessionsFilter = this._register(this.instantiationService.createInstance(AgentSessionsFilter, {
 			filterMenuId: MenuId.AgentSessionsViewerFilterSubMenu,
 			onDidPickWorktree: worktree => worktreeOpener.open(worktree).catch(onUnexpectedError),
-			groupResults: () => this.sessionsViewerOrientation === AgentSessionsViewerOrientation.Stacked ? AgentSessionsGrouping.Capped : AgentSessionsGrouping.Date
+			// The sessions of the active project alone, as the Explorer and Source Control show it alone
+			project: this.projectsService.activeProject.map(project => project?.uri),
+			// While the chats open elsewhere, the view is a column of the active project's chats, by what each wants
+			groupResults: () => this.chatViewHostService.sessionsOnly.get() ? AgentSessionsGrouping.Status
+				: this.sessionsViewerOrientation === AgentSessionsViewerOrientation.Stacked ? AgentSessionsGrouping.Capped : AgentSessionsGrouping.Date
 		}));
 		this._register(Event.runAndSubscribe(sessionsFilter.onDidChange, () => {
 			sessionsToolbarContainer.classList.toggle('filtered', !sessionsFilter.isDefault());

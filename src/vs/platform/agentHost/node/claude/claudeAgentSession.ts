@@ -34,7 +34,8 @@ import { buildClientMcpServers, buildOptions, toClaudeMcpServers, type ClaudeDen
 import { claudeTransportForProvider, parseClaudeModelSelection, toClaudeSdkModelId } from './claudeModelSelection.js';
 import { buildServerToolMcpServer, CLAUDE_SERVER_TOOL_MCP_SERVER_NAME, serverToolAllowList } from './claudeServerToolMcpServer.js';
 import { convertToolCallResult } from './clientTools/claudeClientToolResult.js';
-import { readClaudePermissionMode, restrictClaudePermissionMode } from './claudeSessionPermissionMode.js';
+import { readClaudePermissionMode, restrictClaudePermissionMode, toClaudeSdkPermissionMode } from './claudeSessionPermissionMode.js';
+import { resolveClaudeAccountConfigDir } from './claudeAccounts.js';
 import { SessionClientToolsDiff } from './clientTools/claudeSessionClientToolsModel.js';
 import { SessionClientCustomizationsDiff } from './customizations/claudeSessionClientCustomizationsModel.js';
 import { ClaudeCustomizationWatcher, buildDiscoveredCustomizations, createClaudeInternalMcpServerCustomization, resolveClaudeAgentName } from './customizations/claudeSessionCustomizationDiscovery.js';
@@ -678,6 +679,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				traceContext,
 				getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
 				onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, agentMergeRestrictedMcpServerNames),
+				claudeConfigDir: await resolveClaudeAccountConfigDir(this._configurationService, launchOwner, this._chatChannelUri, this._logService),
 			},
 			ctx.transport,
 			data => this._logService.error(`[Claude SDK stderr] ${data}`),
@@ -736,7 +738,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		pipeline.seedCurrentConfig(
 			toClaudeSdkModelId(this._provisionalModel),
 			toRuntimeEffortLevel(resolveClaudeEffort(this._provisionalModel)),
-			permissionMode,
+			toClaudeSdkPermissionMode(permissionMode),
 		);
 		// A managed restriction applies to the running SDK immediately, not just
 		// from the next turn. The baseline is the policy the launch mode was
@@ -749,7 +751,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			}
 			autoApprovePolicyRestricted = restricted;
 			const mode = resolveCurrentPermissionMode(this._configurationService, ctx.owner.get(), this._chatChannelUri, this._inheritedPermissionMode, this._permissionModeFallback);
-			pipeline.setPermissionMode(mode).catch(err => {
+			pipeline.setPermissionMode(toClaudeSdkPermissionMode(mode)).catch(err => {
 				this._logService.warn(`[Claude:${this.sessionId}] policy setPermissionMode(${mode}) failed`, err);
 				// Interrupt rather than continue in a mode the policy forbids.
 				if (restricted) {
@@ -829,6 +831,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 					traceContext,
 					getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
 					onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, rebuildAgentMergeRestrictedMcpServerNames),
+					claudeConfigDir: await resolveClaudeAccountConfigDir(this._configurationService, launchOwner, this._chatChannelUri, this._logService),
 				},
 				rebuildTransport,
 				data => this._logService.error(`[Claude SDK stderr] ${data}`),
@@ -1114,7 +1117,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			this._logService.info(`[Claude] session ${this.sessionId}: rebinding before turn ${turnId} for changed ${rebindReason}`);
 			await this._rebindForSyncedState();
 		} else {
-			await pipeline.setPermissionMode(resolveCurrentPermissionMode(this._configurationService, resource, this._chatChannelUri, this._inheritedPermissionMode, this._permissionModeFallback));
+			await pipeline.setPermissionMode(toClaudeSdkPermissionMode(resolveCurrentPermissionMode(this._configurationService, resource, this._chatChannelUri, this._inheritedPermissionMode, this._permissionModeFallback)));
 		}
 		await this._reconcileMcpServerEnablement();
 		this._hostInstructions = hostInstructions;
@@ -1356,7 +1359,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		if (!this._pipeline) {
 			return Promise.resolve();
 		}
-		return this._pipeline.setPermissionMode(restrictClaudePermissionMode(this._configurationService, mode ?? this._permissionModeFallback));
+		return this._pipeline.setPermissionMode(toClaudeSdkPermissionMode(restrictClaudePermissionMode(this._configurationService, mode ?? this._permissionModeFallback)));
 	}
 
 	// #region Phase 7 / S3.2 — pending state

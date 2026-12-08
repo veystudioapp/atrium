@@ -485,6 +485,9 @@ function mapResult(
 		// reported model. Phase 6 turns are single-model; multi-model
 		// attribution is a Phase 7+ concern.
 		const modelKey = Object.keys(message.modelUsage)[0];
+		// Anthropic counts cache reads and writes apart from `input_tokens`; the turn's totals count every prompt token as
+		// input, with those read from the cache as its cached share, as other providers report them
+		const promptTokens = message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0);
 		// Per-turn credits are deliberately NOT derived from
 		// `total_cost_usd`: that is the SDK's Anthropic-list-price USD
 		// estimate, not what CAPI actually bills. Real Copilot credits come
@@ -506,13 +509,13 @@ function mapResult(
 						_meta: {
 							turnTokenTotals: [{
 								model: modelKey,
-								inputTokens: message.usage.input_tokens,
+								inputTokens: promptTokens,
 								cachedTokens: message.usage.cache_read_input_tokens,
 								outputTokens: message.usage.output_tokens,
 							}],
 							directTurnTokenTotals: [{
 								model: modelKey,
-								inputTokens: message.usage.input_tokens,
+								inputTokens: promptTokens,
 								cachedTokens: message.usage.cache_read_input_tokens,
 								outputTokens: message.usage.output_tokens,
 							}],

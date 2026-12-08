@@ -14,8 +14,8 @@ import { getServerToolDisplay } from '../shared/serverToolGroups.js';
 import { ClaudeAgentSession } from './claudeAgentSession.js';
 import { extractServerToolName } from './claudeServerToolMcpServer.js';
 import { buildAskUserSessionInputQuestions, buildExitPlanModeConfirmationState, flattenAskUserAnswers, parseAskUserQuestionInput } from './claudeInteractiveTools.js';
-import { CLAUDE_PLAN_DECLINED_MESSAGE, CLAUDE_QUESTION_CANCELLED_MESSAGE, CLAUDE_USER_DECLINED_MESSAGE } from './claudeToolDenial.js';
-import { claudeConfigTarget } from './claudeSessionPermissionMode.js';
+import { CLAUDE_PLAN_DECLINED_MESSAGE, CLAUDE_QUESTION_CANCELLED_MESSAGE, CLAUDE_READ_ONLY_DENIED_MESSAGE, CLAUDE_USER_DECLINED_MESSAGE } from './claudeToolDenial.js';
+import { claudeConfigTarget, readClaudePermissionMode } from './claudeSessionPermissionMode.js';
 import { getClaudeConfirmationTitle, getClaudeInvocationMessage, getClaudePermissionKind, getClaudeToolDisplayName, getClaudeToolInputString, getClaudeToolPath, INTERACTIVE_CLAUDE_TOOLS, buildClaudeToolMeta } from './claudeToolDisplay.js';
 
 /**
@@ -133,6 +133,13 @@ async function dispatchCanUseTool(
 	// `requestUserInput` / `ChatInputRequested`.
 	if (INTERACTIVE_CLAUDE_TOOLS.has(toolName)) {
 		return handleInteractiveTool(deps, session, toolName, input, options);
+	}
+
+	// Read Only runs as the SDK's `default`, which runs reading tools on its own and asks about everything else: that
+	// is what the mode does not allow, so it is refused rather than asked about
+	const permissionMode = readClaudePermissionMode(deps.configurationService, deps.owner.get(), session.chatChannelUri) ?? session.permissionModeFallback;
+	if (permissionMode === 'readOnly') {
+		return { behavior: 'deny', message: CLAUDE_READ_ONLY_DENIED_MESSAGE };
 	}
 
 	const serverToolName = extractServerToolName(toolName);

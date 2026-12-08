@@ -27,7 +27,8 @@ import { IAgentSdkDownloader } from '../agentSdkDownloader.js';
 import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
 import { decodeProviderData, encodeProviderData, type IPersistedChat } from '../agentChatBackings.js';
 import { AgentHostAutoApprovePolicyRestrictedConfigKey, createSchema, platformRootSchema, platformSessionSchema, schemaProperty } from '../../common/agentHostSchema.js';
-import { ClaudePermissionMode, ClaudeSessionConfigKey, narrowClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
+import { CLAUDE_DEFAULT_ACCOUNT, ClaudePermissionMode, ClaudeSessionConfigKey, DEFAULT_CLAUDE_PERMISSION_MODE, narrowClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
+import { getClaudeAccountStatuses, readClaudeAccounts } from './claudeAccounts.js';
 import { createClaudeThinkingLevelSchema, isClaudeEffortLevel } from '../../common/claudeModelConfig.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { AgentChatMigrationDeferred, type AgentChatMigrationResult, AgentProvider, AgentSession, resolveSessionBackedStorage, type IAgentChatOwnerRef, AgentSignal, CLAUDE_AGENT_PROVIDER_ID, IActiveClient, IAgent, IAgentListedChat, IAgentChatContext, IAgentChatDataChange, IAgentChatMetadata, type IAgentChatMetadataOptions, IAgentChats, IAgentChatConfigCompletionsParams, IAgentCreateChatOptions, IAgentCreateChatResult, IAgentDescriptor, IAgentDiscoveredChat, IAgentMaterializeChatEvent, IAgentModelInfo, IAgentResolveChatConfigParams, IAgentSessionProjectInfo, IAgentSpawnChatEvent, IAgentSpawnedChatParent, SubagentChatSignal, resolveAgentChatContext, resolveAgentHostCustomizations, resolveAgentHostInstructions, resolveSubagentChatParent } from '../../common/agent.js';
@@ -1005,7 +1006,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		const neverYieldingPrompt: AsyncIterable<SDKUserMessage> = {
 			[Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<SDKUserMessage>>(() => { /* never resolves */ }) }),
 		};
-		const options = buildModelEnumerationOptions();
+		const options = await buildModelEnumerationOptions();
 		const query = await this._sdkService.query({ prompt: neverYieldingPrompt, options });
 		try {
 			const [account, models] = await Promise.all([query.accountInfo(), query.supportedModels()]);
@@ -1335,11 +1336,11 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	 * Pull `permissionMode` out of the post-validation `IAgentCreateChatOptions.config`
 	 * bag, narrowing the runtime `unknown` value to the SDK's `PermissionMode`
 	 * union (5/6 values, excluding `dontAsk`; sdk.d.ts:1560). Falls back to
-	 * `'default'` when the bag is absent or carries something the schema
+	 * {@link DEFAULT_CLAUDE_PERMISSION_MODE} when the bag is absent or carries something the schema
 	 * validator shouldn't have accepted (defense-in-depth).
 	 */
 	private _resolvePermissionMode(config: Record<string, unknown> | undefined): ClaudePermissionMode {
-		return narrowClaudePermissionMode(config?.[ClaudeSessionConfigKey.PermissionMode]) ?? 'default';
+		return narrowClaudePermissionMode(config?.[ClaudeSessionConfigKey.PermissionMode]) ?? DEFAULT_CLAUDE_PERMISSION_MODE;
 	}
 
 	private async _disposeLiveSession(session: ClaudeAgentSession): Promise<void> {
@@ -1827,7 +1828,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		} catch (err) {
 			this._logService.warn(`[Claude] project resolution failed for chat ${chat.toString()}; continuing without project`, err);
 		}
-		const permissionMode = readClaudePermissionMode(this._configurationService, owner.get(), chat) ?? overlay.permissionMode ?? 'default';
+		const permissionMode = readClaudePermissionMode(this._configurationService, owner.get(), chat) ?? overlay.permissionMode ?? DEFAULT_CLAUDE_PERMISSION_MODE;
 		// Overlay takes precedence over the backing: `changeModel` always writes
 		// the overlay first (via `setModel` or `_metadataStore.write`) and then
 		// the backing. If the backing update is lost, the overlay already holds
@@ -2273,7 +2274,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		return { ...meta, workingDirectories: [primary, ...tail] };
 	}
 
-	resolveChatConfig(_params: IAgentResolveChatConfigParams): Promise<ResolveSessionConfigResult> {
+	async resolveChatConfig(_params: IAgentResolveChatConfigParams): Promise<ResolveSessionConfigResult> {
+		const accountProperty = await this._resolveAccountConfigProperty();
 		// Decision B5 (plan section 3.3.5): Claude collapses the platform's
 		// `autoApprove` × `mode` two-axis approval surface onto a single
 		// `permissionMode` axis matching the SDK's native enum. The
@@ -2288,40 +2290,90 @@ export class ClaudeAgent extends Disposable implements IAgent {
 				type: 'string',
 				title: localize('claude.sessionConfig.permissionMode', "Approvals"),
 				description: localize('claude.sessionConfig.permissionModeDescription', "How Claude handles tool approvals."),
-				enum: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'],
+				// In the order of what they let Claude do, from least to most
+				enum: ['plan', 'readOnly', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
 				enumLabels: [
-					localize('claude.sessionConfig.permissionMode.default', "Ask Before Edits"),
-					localize('claude.sessionConfig.permissionMode.acceptEdits', "Edit Automatically"),
-					localize('claude.sessionConfig.permissionMode.plan', "Plan Mode"),
-					localize('claude.sessionConfig.permissionMode.auto', "Auto Mode"),
-					localize('claude.sessionConfig.permissionMode.bypassPermissions', "Bypass Permissions"),
+					localize('claude.sessionConfig.permissionMode.plan', "Plan"),
+					localize('claude.sessionConfig.permissionMode.readOnly', "Read Only"),
+					localize('claude.sessionConfig.permissionMode.default', "Ask"),
+					localize('claude.sessionConfig.permissionMode.acceptEdits', "Edits"),
+					localize('claude.sessionConfig.permissionMode.auto', "Auto"),
+					localize('claude.sessionConfig.permissionMode.bypassPermissions', "Full Access"),
 				],
 				enumDescriptions: [
-					localize('claude.sessionConfig.permissionMode.defaultDescription', "Claude asks before editing files."),
-					localize('claude.sessionConfig.permissionMode.acceptEditsDescription', "Claude edits files without asking, and asks before using other tools."),
-					localize('claude.sessionConfig.permissionMode.planDescription', "Claude creates a plan before making changes."),
+					localize('claude.sessionConfig.permissionMode.planDescription', "Reads, and answers with a plan. Changes nothing."),
+					localize('claude.sessionConfig.permissionMode.readOnlyDescription', "Reads and answers. No edits, no shell."),
+					localize('claude.sessionConfig.permissionMode.defaultDescription', "Asks before anything but reading, as the claude CLI does under your own settings."),
+					localize('claude.sessionConfig.permissionMode.acceptEditsDescription', "Edits files without asking, and asks before anything else."),
 					localize('claude.sessionConfig.permissionMode.autoDescription', "Claude decides whether to ask for each tool operation."),
-					localize('claude.sessionConfig.permissionMode.bypassPermissionsDescription', "Claude runs all tools without asking."),
+					localize('claude.sessionConfig.permissionMode.bypassPermissionsDescription', "Nothing is asked."),
 				],
-				default: 'default',
+				default: DEFAULT_CLAUDE_PERMISSION_MODE,
 				sessionMutable: true,
 				chatMutable: true,
 			}),
 			[SessionConfigKey.Permissions]: platformSessionSchema.definition[SessionConfigKey.Permissions],
 			[SessionConfigKey.SensitiveEditLocations]: platformSessionSchema.definition[SessionConfigKey.SensitiveEditLocations],
+			...(accountProperty ? { [ClaudeSessionConfigKey.Account]: accountProperty } : {}),
 		});
 
 		const values = sessionSchema.validateOrDefault(_params.config, {
-			[ClaudeSessionConfigKey.PermissionMode]: 'default' satisfies ClaudePermissionMode,
+			[ClaudeSessionConfigKey.PermissionMode]: DEFAULT_CLAUDE_PERMISSION_MODE,
+			...(accountProperty ? { [ClaudeSessionConfigKey.Account]: CLAUDE_DEFAULT_ACCOUNT } : {}),
 			// Permissions intentionally omitted from defaults — leave
 			// unset so auto-approval falls through to the host-level
 			// default, materializing on the session only once the user
 			// approves a tool "in this Session".
 		});
 
-		return Promise.resolve({
+		return {
 			schema: sessionSchema.toProtocol(),
 			values,
+		};
+	}
+
+	/**
+	 * The Account property of a chat's configuration, which picks the Claude
+	 * account the chat runs on: the account the user's own `claude` is signed
+	 * in to, or one of the accounts the client lists, each described by whom it
+	 * is signed in as. `undefined` while the client lists none, so the picker
+	 * shows only for a user with more than one account. Fixed once the chat has
+	 * started, since its conversation is kept under that account.
+	 */
+	private async _resolveAccountConfigProperty() {
+		const accounts = readClaudeAccounts(this._configurationService);
+		if (accounts.length === 0) {
+			return undefined;
+		}
+		const statuses = await getClaudeAccountStatuses(accounts.map(account => account.configDir));
+		const describe = (configDir: string) => {
+			const status = statuses.get(configDir);
+			if (!status) {
+				return localize('claude.sessionConfig.account.unknown', "Sign-in status not known yet.");
+			}
+			if (!status.loggedIn) {
+				return localize('claude.sessionConfig.account.signedOut', "Not signed in. Run Claude: Sign In to Account.");
+			}
+			return status.email
+				? localize('claude.sessionConfig.account.signedIn', "Signed in as {0}.", status.email)
+				: localize('claude.sessionConfig.account.signedInAnonymous', "Signed in.");
+		};
+		return schemaProperty<string>({
+			type: 'string',
+			title: localize('claude.sessionConfig.account', "Account"),
+			description: localize('claude.sessionConfig.accountDescription', "The Claude account the chat runs on."),
+			enum: [CLAUDE_DEFAULT_ACCOUNT, ...accounts.map(account => account.configDir)],
+			enumLabels: [
+				localize('claude.sessionConfig.account.default', "This Account"),
+				...accounts.map(account => account.name),
+			],
+			enumDescriptions: [
+				localize('claude.sessionConfig.account.defaultDescription', "The account your own claude is signed in to."),
+				...accounts.map(account => describe(account.configDir)),
+			],
+			default: CLAUDE_DEFAULT_ACCOUNT,
+			sessionMutable: false,
+			chatMutable: false,
 		});
 	}
 

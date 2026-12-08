@@ -27,6 +27,7 @@ function getClaudePermissionModeIcon(value: string | undefined): ThemeIcon | und
 		case 'default': return Codicon.shield;
 		case 'acceptEdits': return Codicon.edit;
 		case 'plan': return Codicon.lightbulb;
+		case 'readOnly': return Codicon.eye;
 		case 'auto': return Codicon.sparkle;
 		case 'bypassPermissions': return Codicon.warning;
 		default: return undefined;

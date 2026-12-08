@@ -17,7 +17,7 @@ import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/
 import { isRemoteAgentHostSessionType } from '../../../../../platform/agentHost/common/agentHostSessionType.js';
 import { IChatSessionsService } from '../../common/chatSessionsService.js';
 import { ILocalChatAvailabilityService } from '../../common/localChatAvailability.js';
-import { runOnChange } from '../../../../../base/common/observable.js';
+import { IObservable, runOnChange } from '../../../../../base/common/observable.js';
 import { AgentSessionProviders, getAgentSessionProvider, getAgentSessionProviderName } from './agentSessions.js';
 import { AgentSessionStatus, IAgentSession } from './agentSessionsModel.js';
 import { IAgentSessionsService } from './agentSessionsService.js';
@@ -26,7 +26,9 @@ import { IAgentSessionsFilter, IAgentSessionsFilterExcludes } from './agentSessi
 export enum AgentSessionsGrouping {
 	Capped = 'capped',
 	Date = 'date',
-	Repository = 'repository'
+	Repository = 'repository',
+	/** By what each session wants from the user: Needs You, Running, then Recent. */
+	Status = 'status'
 }
 
 export enum AgentSessionsSorting {
@@ -57,6 +59,13 @@ export interface IAgentSessionsFilterOptions extends Partial<IAgentSessionsFilte
 
 	/** As the user picks a worktree folder, by its key, in the Worktrees submenu: not All Worktrees, nor a choice that applies again. */
 	readonly onDidPickWorktree?: (worktree: string) => void;
+
+	/**
+	 * The folder of the project whose sessions alone show, such as the active project of the window, or all sessions
+	 * while it is `undefined`. A session belongs to the project when it works in that folder or below it, or in a
+	 * worktree of a repository there. Sessions without a folder, such as local chats, belong to no project.
+	 */
+	readonly project?: IObservable<URI | undefined>;
 }
 
 const DEFAULT_EXCLUDES: IAgentSessionsFilterExcludes = Object.freeze({
@@ -142,6 +151,20 @@ export class AgentSessionsFilter extends Disposable implements Required<IAgentSe
 				}
 			}
 		}));
+
+		if (this.options.project) {
+			this._register(runOnChange(this.options.project, () => this._onDidChange.fire()));
+		}
+	}
+
+	/** Whether `session` belongs to the project of `project`'s folder ({@link IAgentSessionsFilterOptions.project}). */
+	private isOfProject(session: IAgentSession, project: URI): boolean {
+		const worktree = getAgentSessionWorktreeFolder(session);
+		if (!worktree) {
+			return false;
+		}
+		const extUri = this.uriIdentityService.extUri;
+		return extUri.isEqualOrParent(worktree.folder, project) || extUri.isEqualOrParent(worktree.repository, project);
 	}
 
 	/**
@@ -538,6 +561,11 @@ export class AgentSessionsFilter extends Disposable implements Required<IAgentSe
 		}
 
 		if (this.excludes.states.includes(session.status)) {
+			return true;
+		}
+
+		const project = this.options.project?.get();
+		if (project && !this.isOfProject(session, project)) {
 			return true;
 		}
 

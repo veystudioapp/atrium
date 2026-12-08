@@ -90,6 +90,12 @@ export function isClaudeAccountSetUp(account: AccountInfo | undefined): boolean 
 	if (account.apiProvider !== undefined && account.apiProvider !== 'firstParty') {
 		return true;
 	}
+	// A claude.ai login (`claude auth login --claudeai`) reports the account it
+	// signed in to — its email, organization and subscription — and neither
+	// `tokenSource` nor `apiKeySource`, so the account itself is the signal.
+	if (account.email !== undefined || account.subscriptionType !== undefined) {
+		return true;
+	}
 	// `tokenSource` spells "no credential" as `'none'` rather than absence;
 	// `apiKeySource` has only ever been observed absent in that case.
 	return (account.tokenSource !== undefined && account.tokenSource !== 'none')

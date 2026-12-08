@@ -457,7 +457,8 @@ export class ChatContextUsageWidget extends Disposable {
 
 		// Update percentage label and aria-label (clamp display to 100)
 		const roundedPercentage = Math.min(100, Math.round(data.percentage));
-		this.percentageLabel.textContent = `${roundedPercentage}%`;
+		// What is left before the conversation is compacted, which is what the next message has room for
+		this.percentageLabel.textContent = localize('contextUsageLeft', "{0}% left", 100 - roundedPercentage);
 		this.domNode.setAttribute('aria-label', localize('contextUsagePercentageLabel', "Context window usage: {0}%", roundedPercentage));
 
 		// Color based on actual usage percentage

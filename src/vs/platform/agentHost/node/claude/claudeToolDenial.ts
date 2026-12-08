@@ -12,6 +12,8 @@ export const CLAUDE_USER_DECLINED_MESSAGE = 'User declined';
 export const CLAUDE_PLAN_DECLINED_MESSAGE = 'The user declined the plan, maybe ask why?';
 /** Deny `message` when the user cancels an `AskUserQuestion` prompt. */
 export const CLAUDE_QUESTION_CANCELLED_MESSAGE = 'The user cancelled the question';
+/** Deny `message` for a tool other than reading while the chat is in Read Only mode. */
+export const CLAUDE_READ_ONLY_DENIED_MESSAGE = 'The chat is in Read Only mode, which allows reading only: no edits and no shell commands. Answer from what you can read, or ask the user to switch modes.';
 
 /**
  * Classifies a failed tool's result message into a `languageModelToolInvoked`
@@ -24,6 +26,7 @@ export function claudeToolDenialCode(message: string): 'denied' | 'cancelled' | 
 	switch (message) {
 		case CLAUDE_USER_DECLINED_MESSAGE:
 		case CLAUDE_PLAN_DECLINED_MESSAGE:
+		case CLAUDE_READ_ONLY_DENIED_MESSAGE:
 			return 'denied';
 		case CLAUDE_QUESTION_CANCELLED_MESSAGE:
 			return 'cancelled';

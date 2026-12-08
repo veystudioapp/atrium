@@ -64,7 +64,7 @@ import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { IChatProgressResponseContent, IChatTextEditGroup } from '../../common/model/chatModel.js';
 import { chatSubcommandLeader, IParsedChatRequest } from '../../common/requestParser/chatParserTypes.js';
 import { TerminalToolId } from '../../common/tools/terminalToolIds.js';
-import { ChatAgentVoteDirection, ChatErrorLevel, ChatRequestQueueKind, ElicitationState, IChatConfirmation, IChatContentReference, IChatDisabledClaudeHooksPart, IChatElicitationRequest, IChatElicitationRequestSerialized, IChatExtensionsContent, IChatExternalEdit, IChatFollowup, IChatHookPart, IChatMarkdownContent, IChatMcpServersStarting, IChatMcpServersStartingSerialized, IChatMultiDiffData, IChatMultiDiffDataSerialized, IChatPlanReview, IChatPlanReviewResult, IChatPullRequestContent, IChatQuestionAnswerValue, IChatQuestionAnswers, IChatQuestionCarousel, IChatService, IChatTask, IChatTaskSerialized, IChatThinkingPart, IChatToolInvocation, IChatToolInvocationSerialized, IChatTreeData, IChatUndoStop, IChatUsageModelTotal, isChatFollowup } from '../../common/chatService/chatService.js';
+import { ChatAgentVoteDirection, ChatErrorLevel, ChatRequestQueueKind, ElicitationState, IChatConfirmation, IChatContentReference, IChatDisabledClaudeHooksPart, IChatElicitationRequest, IChatElicitationRequestSerialized, IChatExtensionsContent, IChatExternalEdit, IChatFollowup, IChatHookPart, IChatMarkdownContent, IChatMcpServersStarting, IChatMcpServersStartingSerialized, IChatMultiDiffData, IChatMultiDiffDataSerialized, IChatPlanReview, IChatPlanReviewResult, IChatPullRequestContent, IChatQuestionAnswerValue, IChatQuestionAnswers, IChatQuestionCarousel, IChatService, IChatTask, IChatTaskSerialized, IChatThinkingPart, IChatToolInvocation, IChatToolInvocationSerialized, IChatTreeData, IChatUndoStop, IChatUsage, IChatUsageModelTotal, isChatFollowup } from '../../common/chatService/chatService.js';
 import { ChatPlanReviewData } from '../../common/model/chatProgressTypes/chatPlanReviewData.js';
 import { ChatQuestionCarouselData, maskPasswordAnswers } from '../../common/model/chatProgressTypes/chatQuestionCarouselData.js';
 import { localChatSessionType } from '../../common/chatSessionsService.js';
@@ -628,13 +628,47 @@ export function reconcileChatItemHeight(
 	return { nextRenderedHeight: normalizedHeight, kind: 'scheduleInitial', height: normalizedHeight };
 }
 
+/** What a finished response used, as its footer shows it ({@link formatResponseUsageSummary}). */
+interface IChatResponseUsageSummary {
+	/** The tokens it sent and got back, such as `85.0k prompt, 76% cached · 2.4k out`. */
+	readonly tokens?: string;
+	/** How much of the context window the conversation fills after it, such as `32.3k context`. */
+	readonly context?: string;
+}
+
+/**
+ * The footer's summary of what a response used: its prompt tokens with the share read from the cache, its output
+ * tokens, and the context the conversation then fills. Undefined parts are those the provider did not report.
+ */
+function formatResponseUsageSummary(usage: IChatUsage | undefined): IChatResponseUsageSummary | undefined {
+	if (!usage) {
+		return undefined;
+	}
+	let tokens: string | undefined;
+	const totals = usage.modelTotals;
+	if (totals?.length) {
+		const input = totals.reduce((sum, total) => sum + total.inputTokens, 0);
+		const cached = totals.reduce((sum, total) => sum + total.cachedTokens, 0);
+		const output = totals.reduce((sum, total) => sum + total.outputTokens, 0);
+		const prompt = cached > 0 && input > 0
+			? localize('chat.responseUsage.promptCached', "{0} prompt, {1}% cached", formatTokenCount(input), Math.round(cached / input * 100))
+			: localize('chat.responseUsage.prompt', "{0} prompt", formatTokenCount(input));
+		const out = localize('chat.responseUsage.out', "{0} out", formatTokenCount(output));
+		tokens = `${prompt} · ${out}`;
+	}
+	const context = usage.contextUsage
+		? localize('chat.responseUsage.context', "{0} context", formatTokenCount(usage.contextUsage.currentTokens))
+		: undefined;
+	return tokens || context ? { tokens, context } : undefined;
+}
+
 /**
  * Renders the response footer: completion timestamp, the model/credits stat, and
  * the response's working time when `workingTime` is given.
  * `tokenStatsAriaLabel` is folded into the container's accessible name so the
  * token breakdown offered on hover is also available to screen readers.
  */
-export function renderChatResponseDetails(container: HTMLElement, details: string | undefined, completedAt: number | undefined, elapsedMs: number | undefined, verbose: boolean, tokenStatsAriaLabel?: string, workingTime?: string): HTMLElement | undefined {
+export function renderChatResponseDetails(container: HTMLElement, details: string | undefined, completedAt: number | undefined, elapsedMs: number | undefined, verbose: boolean, tokenStatsAriaLabel?: string, workingTime?: string, usageSummary?: IChatResponseUsageSummary): HTMLElement | undefined {
 	dom.clearNode(container);
 	container.classList.remove('chat-response-flip-active', 'chat-response-flip-down', 'chat-response-flip-reset');
 
@@ -643,7 +677,7 @@ export function renderChatResponseDetails(container: HTMLElement, details: strin
 	const alternate = completion?.isRelative
 		? formatChatResponseDetails(elapsed, completion.fullText)
 		: elapsed;
-	const hasDetails = !!formatChatResponseDetails(details, completion?.text) || !!workingTime;
+	const hasDetails = !!formatChatResponseDetails(details, completion?.text) || !!workingTime || !!usageSummary?.tokens || !!usageSummary?.context;
 
 	let completedAtElement: HTMLElement | undefined;
 	if (completion) {
@@ -654,18 +688,22 @@ export function renderChatResponseDetails(container: HTMLElement, details: strin
 		}
 		timing.classList.toggle('has-alternate', !!alternate);
 	}
-	if (completion && details) {
-		dom.append(container, $('span.chat-response-details-separator', { 'aria-hidden': 'true' }, '\u2022'));
-	}
-	if (details) {
-		dom.append(container, $('span.chat-response-model-details', undefined, details));
-	}
-	if (workingTime) {
-		if (completion || details) {
+	// The model, what the response used, how long it worked and how full the context is, one after the other
+	let hasPrevious = !!completion;
+	const appendPart = (className: string, text: string | undefined) => {
+		if (!text) {
+			return;
+		}
+		if (hasPrevious) {
 			dom.append(container, $('span.chat-response-details-separator', { 'aria-hidden': 'true' }, '\u2022'));
 		}
-		dom.append(container, $('span.chat-response-working-time', undefined, workingTime));
-	}
+		dom.append(container, $(`span.${className}`, undefined, text));
+		hasPrevious = true;
+	};
+	appendPart('chat-response-model-details', details);
+	appendPart('chat-response-usage', usageSummary?.tokens);
+	appendPart('chat-response-working-time', workingTime);
+	appendPart('chat-response-context', usageSummary?.context);
 
 	const accessibleTiming = completion
 		? localize('chatResponseCompletedAt', "Completed {0}", completion.fullText)
@@ -673,7 +711,7 @@ export function renderChatResponseDetails(container: HTMLElement, details: strin
 	const accessibleElapsed = elapsed ?? workingTime
 		? localize('chatResponseElapsed', "Elapsed time {0}", elapsed ?? workingTime)
 		: undefined;
-	container.ariaLabel = [accessibleTiming, accessibleElapsed, details, tokenStatsAriaLabel].filter(Boolean).join(', ');
+	container.ariaLabel = [accessibleTiming, accessibleElapsed, details, usageSummary?.tokens, usageSummary?.context, tokenStatsAriaLabel].filter(Boolean).join(', ');
 	container.classList.toggle('hidden', !hasDetails);
 	container.tabIndex = hasDetails ? 0 : -1;
 	return completedAtElement;
@@ -2235,6 +2273,7 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 				isResponseVM(element) && this.configService.getValue<boolean>(ChatConfiguration.Verbose),
 				tokenStats?.footerAriaLabel,
 				workingTime,
+				isResponseVM(element) && !rendersInlineSystemNotificationTiming && element.isComplete ? formatResponseUsageSummary(element.model.usage) : undefined,
 			);
 			// The container (rather than the stat span) is the hover target because it
 			// is the focusable element, which keeps the breakdown reachable by keyboard

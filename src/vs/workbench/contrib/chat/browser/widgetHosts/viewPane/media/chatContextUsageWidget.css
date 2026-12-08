@@ -69,19 +69,10 @@
 	stroke: var(--vscode-editorError-foreground);
 }
 
+/* Always shown: how much room is left is worth a glance without a hover */
 .chat-context-usage-widget .percentage-label {
 	font-size: 11px;
 	line-height: 1;
 	color: var(--vscode-descriptionForeground);
 	white-space: nowrap;
-	max-width: 0;
-	opacity: 0;
-	overflow: hidden;
-	transition: max-width 0.1s ease-out, opacity 0.1s ease-out;
-}
-
-.chat-context-usage-widget:hover .percentage-label,
-.chat-context-usage-widget:focus .percentage-label {
-	max-width: 4em;
-	opacity: 1;
 }

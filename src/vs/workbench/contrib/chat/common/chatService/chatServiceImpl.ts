@@ -1534,7 +1534,12 @@ export class ChatService extends Disposable implements IChatService {
 		if (requestedAgentId && !requestedAgent) {
 			throw new Error('Unknown agent: ' + requestedAgentId);
 		}
-		const defaultAgent = requestedAgent ?? this.chatAgentService.getDefaultAgent(location, options?.modeInfo?.kind)!;
+		// Without a default agent, as in a window where only the agent host's agents chat, the agent that answered it
+		const defaultAgent = requestedAgent ?? this.chatAgentService.getDefaultAgent(location, options?.modeInfo?.kind) ?? request.response?.agent;
+		if (!defaultAgent) {
+			this.logService.warn('resendRequest', `No default agent for location ${location}`);
+			return;
+		}
 
 		const preservedRequest = preserveRequestId && request instanceof ChatRequestModel ? request : undefined;
 		if (!preservedRequest) {
@@ -1749,14 +1754,16 @@ export class ChatService extends Disposable implements IChatService {
 
 		const location = options?.location ?? model.initialLocation;
 		const attempt = options?.attempt ?? 0;
-		const defaultAgent = this.chatAgentService.getDefaultAgent(location, options?.modeInfo?.kind);
+		const silentAgent = options?.agentIdSilent ? this.chatAgentService.getAgent(options.agentIdSilent) : undefined;
+		// A chat of a session type has the agent of that type, so it needs no default agent: a window may have none,
+		// such as one without a chat extension, where only the agent host's agents chat
+		const defaultAgent = this.chatAgentService.getDefaultAgent(location, options?.modeInfo?.kind) ?? silentAgent;
 		if (!defaultAgent) {
 			this.logService.warn('sendRequest', `No default agent for location ${location}`);
 			return { kind: 'rejected', reason: 'No default agent available' };
 		}
 
 		const parsedRequest = this.parseChatRequest(sessionResource, request, location, options);
-		const silentAgent = options?.agentIdSilent ? this.chatAgentService.getAgent(options.agentIdSilent) : undefined;
 		const agent = silentAgent ?? parsedRequest.parts.find((r): r is ChatRequestAgentPart => r instanceof ChatRequestAgentPart)?.agent ?? defaultAgent;
 		const agentSlashCommandPart = parsedRequest.parts.find((r): r is ChatRequestAgentSubcommandPart => r instanceof ChatRequestAgentSubcommandPart);
 
@@ -2528,7 +2535,9 @@ export class ChatService extends Disposable implements IChatService {
 		};
 
 		const location = sendOptions.location ?? sendOptions.locationData?.type ?? model.initialLocation;
-		const defaultAgent = this.chatAgentService.getDefaultAgent(location, sendOptions.modeInfo?.kind);
+		const silentAgent = sendOptions.agentIdSilent ? this.chatAgentService.getAgent(sendOptions.agentIdSilent) : undefined;
+		// As in `sendRequest`, a chat of a session type needs no default agent
+		const defaultAgent = this.chatAgentService.getDefaultAgent(location, sendOptions.modeInfo?.kind) ?? silentAgent;
 		if (!defaultAgent) {
 			this.logService.warn('processNextPendingRequest', `No default agent for location ${location}`);
 			for (const deferred of deferreds) {
@@ -2561,7 +2570,6 @@ export class ChatService extends Disposable implements IChatService {
 			return;
 		}
 
-		const silentAgent = sendOptions.agentIdSilent ? this.chatAgentService.getAgent(sendOptions.agentIdSilent) : undefined;
 		const agent = silentAgent ?? parsedRequest.parts.find((r): r is ChatRequestAgentPart => r instanceof ChatRequestAgentPart)?.agent ?? defaultAgent;
 		const agentSlashCommandPart = parsedRequest.parts.find((r): r is ChatRequestAgentSubcommandPart => r instanceof ChatRequestAgentSubcommandPart);
 

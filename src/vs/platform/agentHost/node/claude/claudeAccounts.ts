@@ -1,0 +1,175 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { execFile } from 'child_process';
+import { promises as fs } from 'fs';
+import { homedir } from 'os';
+import { isAbsolute, join } from '../../../../base/common/path.js';
+import { isWindows } from '../../../../base/common/platform.js';
+import type { URI } from '../../../../base/common/uri.js';
+import type { ILogService } from '../../../log/common/log.js';
+import { platformRootSchema } from '../../common/agentHostSchema.js';
+import { AgentHostClaudeAccountsConfigKey, CLAUDE_DEFAULT_ACCOUNT, ClaudeSessionConfigKey, type IClaudeAccount } from '../../common/claudeSessionConfigKeys.js';
+import type { IAgentConfigurationService } from '../agentConfigurationService.js';
+import { resolveUserClaudeExecutable } from './claudeSdkOptions.js';
+import { claudeConfigTarget } from './claudeSessionPermissionMode.js';
+
+/** The accounts the client lists, as the root configuration holds them; malformed entries are left out. */
+export function readClaudeAccounts(configurationService: IAgentConfigurationService): readonly IClaudeAccount[] {
+	const accounts = configurationService.getRootValue(platformRootSchema, AgentHostClaudeAccountsConfigKey);
+	return Array.isArray(accounts)
+		? accounts.filter(account => typeof account?.name === 'string' && typeof account?.configDir === 'string' && account.configDir.trim() !== '')
+		: [];
+}
+
+/** A configuration directory as the account lists it, absolute: `~` stands for the home directory. */
+export function expandClaudeConfigDir(configDir: string): string {
+	const trimmed = configDir.trim();
+	if (trimmed === '~') {
+		return homedir();
+	}
+	if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+		return join(homedir(), trimmed.slice(2));
+	}
+	return isAbsolute(trimmed) ? trimmed : join(homedir(), trimmed);
+}
+
+/** The configuration directory of the user's own `claude`: `CLAUDE_CONFIG_DIR` where set, else `~/.claude`. */
+function defaultClaudeConfigDir(): string {
+	return process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude');
+}
+
+/**
+ * What an account's directory shares with the user's own: everything but the login. `projects` holds the transcripts,
+ * which the SDK lists and reads from the user's own directory alone, so a chat on another account would otherwise
+ * be missing from the list and could not be reopened. The rest are the user's settings, instructions and extensions,
+ * which a chat should have whichever account it runs on.
+ */
+const SHARED_CONFIG_ENTRIES = ['projects', 'settings.json', 'CLAUDE.md', 'agents', 'commands', 'skills', 'plugins', 'output-styles'];
+
+const preparedDirectories = new Map<string, Promise<void>>();
+
+/**
+ * Makes `configDir` an account directory: creates it, and links each of {@link SHARED_CONFIG_ENTRIES} to the user's
+ * own directory where it has none of its own. An empty `projects` directory, such as one a login created, is replaced
+ * by the link; one with transcripts in it is kept, and its chats then do not show. Done once per directory and process.
+ */
+export function prepareClaudeAccountDirectory(configDir: string, logService: ILogService): Promise<void> {
+	let prepared = preparedDirectories.get(configDir);
+	if (!prepared) {
+		prepared = doPrepareClaudeAccountDirectory(configDir, logService).catch(err => {
+			preparedDirectories.delete(configDir);
+			logService.warn(`[Claude] Could not prepare the account directory ${configDir}`, err);
+		});
+		preparedDirectories.set(configDir, prepared);
+	}
+	return prepared;
+}
+
+async function doPrepareClaudeAccountDirectory(configDir: string, logService: ILogService): Promise<void> {
+	const sharedDir = defaultClaudeConfigDir();
+	if (configDir === sharedDir) {
+		return;
+	}
+	await fs.mkdir(configDir, { recursive: true });
+	await fs.mkdir(join(sharedDir, 'projects'), { recursive: true });
+	for (const entry of SHARED_CONFIG_ENTRIES) {
+		const source = join(sharedDir, entry);
+		const target = join(configDir, entry);
+		const sourceStat = await fs.stat(source).catch(() => undefined);
+		if (!sourceStat) {
+			continue;
+		}
+		const targetStat = await fs.lstat(target).catch(() => undefined);
+		if (targetStat?.isDirectory() && entry === 'projects' && (await fs.readdir(target)).length === 0) {
+			await fs.rmdir(target);
+		} else if (targetStat) {
+			if (entry === 'projects' && !targetStat.isSymbolicLink()) {
+				logService.warn(`[Claude] ${target} has transcripts of its own: chats on this account are not listed`);
+			}
+			continue;
+		}
+		await fs.symlink(source, target, sourceStat.isDirectory() ? (isWindows ? 'junction' : 'dir') : 'file');
+	}
+}
+
+/**
+ * The configuration directory a chat runs `claude` with, prepared to run in: that of the account the chat picked, or
+ * `undefined` for the user's own account.
+ */
+export async function resolveClaudeAccountConfigDir(configurationService: IAgentConfigurationService, owner: URI, chat: URI, logService: ILogService): Promise<string | undefined> {
+	const account = configurationService.getChatConfigValues(claudeConfigTarget(owner, chat))?.[ClaudeSessionConfigKey.Account];
+	if (typeof account !== 'string' || account === CLAUDE_DEFAULT_ACCOUNT || account.trim() === '') {
+		return undefined;
+	}
+	const configDir = expandClaudeConfigDir(account);
+	await prepareClaudeAccountDirectory(configDir, logService);
+	return configDir;
+}
+
+/** Whom an account's directory is signed in as, as `claude auth status` reports it. */
+export interface IClaudeAccountStatus {
+	readonly loggedIn: boolean;
+	readonly email?: string;
+	readonly subscriptionType?: string;
+}
+
+/** How long a status stays fresh: a login rarely changes while someone picks an account. */
+const ACCOUNT_STATUS_TTL = 60_000;
+/** How long a chat's configuration waits for an account's first status, after which it shows without it. */
+const ACCOUNT_STATUS_WAIT = 3_000;
+
+const accountStatuses = new Map<string, { readonly time: number; readonly status: Promise<IClaudeAccountStatus | undefined> }>();
+
+/**
+ * Whom each account is signed in as, by its configuration directory: what was last known, asked again in the
+ * background once stale. An account never asked about is waited for, but only briefly; `undefined` stands for an
+ * account whose status is not known (yet).
+ */
+export async function getClaudeAccountStatuses(configDirs: readonly string[]): Promise<ReadonlyMap<string, IClaudeAccountStatus | undefined>> {
+	const now = Date.now();
+	const result = new Map<string, IClaudeAccountStatus | undefined>();
+	await Promise.all(configDirs.map(async configDir => {
+		const cached = accountStatuses.get(configDir);
+		const fresh = cached && now - cached.time < ACCOUNT_STATUS_TTL;
+		const asked = fresh ? cached.status : askClaudeAccountStatus(configDir);
+		if (!fresh) {
+			accountStatuses.set(configDir, { time: now, status: asked });
+		}
+		// A stale answer serves while the new one is asked for
+		const previous = cached && !fresh ? cached.status : undefined;
+		const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ACCOUNT_STATUS_WAIT));
+		result.set(configDir, await Promise.race([asked, previous ?? timeout]));
+	}));
+	return result;
+}
+
+/** Forgets what is known about whom the accounts are signed in as, such as after one signs in. */
+export function clearClaudeAccountStatuses(): void {
+	accountStatuses.clear();
+}
+
+async function askClaudeAccountStatus(configDir: string): Promise<IClaudeAccountStatus | undefined> {
+	const executable = await resolveUserClaudeExecutable();
+	if (!executable) {
+		return undefined;
+	}
+	return new Promise(resolve => {
+		const env = { ...process.env, CLAUDE_CONFIG_DIR: expandClaudeConfigDir(configDir) };
+		execFile(executable, ['auth', 'status'], { env, timeout: 15_000 }, (_error, stdout) => {
+			// `auth status` exits non-zero while signed out, and still prints its answer
+			try {
+				const parsed = JSON.parse(stdout) as { loggedIn?: unknown; email?: unknown; subscriptionType?: unknown };
+				resolve({
+					loggedIn: parsed.loggedIn === true,
+					email: typeof parsed.email === 'string' ? parsed.email : undefined,
+					subscriptionType: typeof parsed.subscriptionType === 'string' ? parsed.subscriptionType : undefined,
+				});
+			} catch {
+				resolve(undefined);
+			}
+		});
+	});
+}

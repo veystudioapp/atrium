@@ -1418,6 +1418,8 @@ export class AgentSessionsDataSource extends Disposable implements IAsyncDataSou
 			return this.groupSessionsCapped(sortedSessions);
 		} else if (this.filter?.groupResults?.() === AgentSessionsGrouping.Repository) {
 			return this.groupSessionsByRepository(sortedSessions);
+		} else if (this.filter?.groupResults?.() === AgentSessionsGrouping.Status) {
+			return this.groupSessionsByStatus(sessions);
 		} else {
 			return this.groupSessionsByDate(sortedSessions);
 		}
@@ -1468,6 +1470,49 @@ export class AgentSessionsDataSource extends Disposable implements IAsyncDataSou
 			result.push({ section, label, sessions });
 		}
 
+		return result;
+	}
+
+	/**
+	 * Sessions by what each wants from the user: those waiting on the user (Needs You), those working (Running), and the
+	 * rest (Recent), with pinned sessions above them all and archived ones below. Recent sessions are newest first by
+	 * when they were created, not by activity, so that the list does not reorder under the pointer: sessions that move
+	 * are in the sections above it.
+	 */
+	private groupSessionsByStatus(sessions: IAgentSession[]): AgentSessionListItem[] {
+		const pinned: IAgentSession[] = [];
+		const needsYou: IAgentSession[] = [];
+		const running: IAgentSession[] = [];
+		const recent: IAgentSession[] = [];
+		const archived: IAgentSession[] = [];
+
+		const byCreated = [...sessions].sort((a, b) => b.timing.created - a.timing.created);
+		for (const session of byCreated) {
+			if (session.isArchived()) {
+				archived.push(session);
+			} else if (session.status === AgentSessionStatus.NeedsInput) {
+				needsYou.push(session);
+			} else if (session.status === AgentSessionStatus.InProgress) {
+				running.push(session);
+			} else if (session.isPinned()) {
+				pinned.push(session);
+			} else {
+				recent.push(session);
+			}
+		}
+
+		const result: AgentSessionListItem[] = [...pinned];
+		const sections: [AgentSessionSection, IAgentSession[]][] = [
+			[AgentSessionSection.NeedsYou, needsYou],
+			[AgentSessionSection.Running, running],
+			[AgentSessionSection.Recent, recent],
+			[AgentSessionSection.Archived, archived],
+		];
+		for (const [section, sectionSessions] of sections) {
+			if (sectionSessions.length > 0) {
+				result.push({ section, label: AgentSessionSectionLabels[section], sessions: sectionSessions });
+			}
+		}
 		return result;
 	}
 
@@ -1702,6 +1747,9 @@ export const AgentSessionSectionLabels = {
 	[AgentSessionSection.Archived]: localize('agentSessions.archivedSection', "Archived"),
 	[AgentSessionSection.More]: localize('agentSessions.moreSection', "More"),
 	[AgentSessionSection.Repository]: localize('agentSessions.noRepository', "Other"),
+	[AgentSessionSection.NeedsYou]: localize('agentSessions.needsYouSection', "Needs You"),
+	[AgentSessionSection.Running]: localize('agentSessions.runningSection', "Running"),
+	[AgentSessionSection.Recent]: localize('agentSessions.recentSection', "Recent"),
 };
 
 const DAY_THRESHOLD = 24 * 60 * 60 * 1000;

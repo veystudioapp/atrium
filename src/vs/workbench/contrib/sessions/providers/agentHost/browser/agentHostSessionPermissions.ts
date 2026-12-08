@@ -64,30 +64,34 @@ export function getAgentHostSessionPermissionOptions(agentProvider: string, poli
 			}];
 		case CLAUDE_AGENT_PROVIDER_ID:
 			return [{
+				id: 'plan',
+				label: localize('sessionComparison.permissions.claude.plan', "Plan"),
+				description: localize('sessionComparison.permissions.claude.planDescription', "Reads, and answers with a plan. Changes nothing."),
+			}, {
+				id: 'readOnly',
+				label: localize('sessionComparison.permissions.claude.readOnly', "Read Only"),
+				description: localize('sessionComparison.permissions.claude.readOnlyDescription', "Reads and answers. No edits, no shell."),
+			}, {
 				id: 'default',
-				label: localize('sessionComparison.permissions.claude.default', "Ask Before Edits"),
-				description: localize('sessionComparison.permissions.claude.defaultDescription', "Claude asks before editing files."),
-				isDefault: true,
+				label: localize('sessionComparison.permissions.claude.default', "Ask"),
+				description: localize('sessionComparison.permissions.claude.defaultDescription', "Asks before anything but reading."),
 			}, {
 				id: 'acceptEdits',
-				label: localize('sessionComparison.permissions.claude.acceptEdits', "Edit Automatically"),
-				description: localize('sessionComparison.permissions.claude.acceptEditsDescription', "Claude edits files without asking and asks before using other tools."),
+				label: localize('sessionComparison.permissions.claude.acceptEdits', "Edits"),
+				description: localize('sessionComparison.permissions.claude.acceptEditsDescription', "Edits files without asking, and asks before anything else."),
+				isDefault: true,
 				locked: policyRestricted,
 				lockedReason: policyRestricted ? policyLockedReason() : undefined,
 			}, {
-				id: 'plan',
-				label: localize('sessionComparison.permissions.claude.plan', "Plan Mode"),
-				description: localize('sessionComparison.permissions.claude.planDescription', "Claude creates a plan before making changes."),
-			}, {
 				id: 'auto',
-				label: localize('sessionComparison.permissions.claude.auto', "Auto Mode"),
+				label: localize('sessionComparison.permissions.claude.auto', "Auto"),
 				description: localize('sessionComparison.permissions.claude.autoDescription', "Claude decides whether to ask for each tool operation."),
 				locked: policyRestricted,
 				lockedReason: policyRestricted ? policyLockedReason() : undefined,
 			}, {
 				id: 'bypassPermissions',
-				label: localize('sessionComparison.permissions.claude.bypass', "Bypass Permissions"),
-				description: localize('sessionComparison.permissions.claude.bypassDescription', "Claude runs all tools without asking."),
+				label: localize('sessionComparison.permissions.claude.bypass', "Full Access"),
+				description: localize('sessionComparison.permissions.claude.bypassDescription', "Nothing is asked."),
 				isAllowAll: true,
 				locked: policyRestricted,
 				lockedReason: policyRestricted ? policyLockedReason() : undefined,

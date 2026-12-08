@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 import type { URI } from '../../../../base/common/uri.js';
 import { AgentHostAutoApprovePolicyRestrictedConfigKey, platformRootSchema } from '../../common/agentHostSchema.js';
 import { type ClaudePermissionMode, ClaudeSessionConfigKey, narrowClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
@@ -29,6 +30,15 @@ export function readClaudePermissionMode(
 	return narrowClaudePermissionMode(
 		configurationService.getChatConfigValues(claudeConfigTarget(ownerSession, chat))?.[ClaudeSessionConfigKey.PermissionMode],
 	);
+}
+
+/**
+ * The SDK `PermissionMode` a chat's mode runs as. `readOnly` runs as `default`,
+ * under which the SDK runs reading tools and asks `canUseTool` about the rest,
+ * which the gate then refuses rather than asks the user about.
+ */
+export function toClaudeSdkPermissionMode(mode: ClaudePermissionMode): PermissionMode {
+	return mode === 'readOnly' ? 'default' : mode;
 }
 
 /** The chat whose config a Claude runtime reads, with the session that owns its configuration. */

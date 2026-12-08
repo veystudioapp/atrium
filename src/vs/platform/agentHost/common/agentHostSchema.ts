@@ -9,6 +9,7 @@ import type { IMcpServerConfiguration } from '../../mcp/common/mcpPlatformTypes.
 import { TelemetryConfiguration, TelemetryLevel } from '../../telemetry/common/telemetry.js';
 import { telemetryLevelToAgentHostValue } from './agentHostTelemetry.js';
 import { SessionConfigKey, type SessionSandboxEnabled } from './sessionConfigKeys.js';
+import { AgentHostClaudeAccountsConfigKey, type IClaudeAccount } from './claudeSessionConfigKeys.js';
 import { MissionControlUseLocalCredentialsConfigKey } from './missionControlEnvironment.js';
 import type { IShellInitScript } from './shellInitScript.js';
 import type { SessionConfigPropertySchema, SessionConfigSchema } from './state/protocol/commands.js';
@@ -1052,6 +1053,21 @@ export const platformRootSchema = createSchema({
 		title: localize('agentHost.config.autoReplyEnabled.title', "Auto Reply"),
 		description: localize('agentHost.config.autoReplyEnabled.description', "Whether VS Code's auto-reply setting is enabled. When `true`, `ask_user` questions are auto-answered instead of blocking on the user, mirroring autopilot mode."),
 		default: false,
+	}),
+	[AgentHostClaudeAccountsConfigKey]: schemaProperty<readonly IClaudeAccount[]>({
+		type: 'array',
+		title: localize('agentHost.config.claudeAccounts.title', "Claude Accounts"),
+		description: localize('agentHost.config.claudeAccounts.description', "Claude accounts a Claude chat can run on besides the one the user's own claude is signed in to, each a Claude Code configuration directory with a login of its own."),
+		items: {
+			type: 'object',
+			title: localize('agentHost.config.claudeAccounts.item', "Claude Account"),
+			properties: {
+				name: { type: 'string', title: localize('agentHost.config.claudeAccounts.name', "Name") },
+				configDir: { type: 'string', title: localize('agentHost.config.claudeAccounts.configDir', "Configuration Directory") },
+			},
+			required: ['name', 'configDir'],
+		},
+		default: [],
 	}),
 	[AgentHostSystemProxyEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',

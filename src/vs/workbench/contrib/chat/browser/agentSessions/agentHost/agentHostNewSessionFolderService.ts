@@ -15,6 +15,8 @@ import { IWorkspaceContextService } from '../../../../../../platform/workspace/c
 import { RootState, type ISessionFolderPickerDecision } from '../../../../../../platform/agentHost/common/state/sessionState.js';
 import { IChatService } from '../../../common/chatService/chatService.js';
 import { IAgentsModeService } from '../../../../../services/agentsMode/common/agentsMode.js';
+import { IProjectsService } from '../../../../../services/projects/common/projects.js';
+import { autorun } from '../../../../../../base/common/observable.js';
 
 export const IAgentHostNewSessionFolderService = createDecorator<IAgentHostNewSessionFolderService>('agentHostNewSessionFolderService');
 
@@ -275,8 +277,18 @@ export class AgentHostNewSessionFolderService extends Disposable implements IAge
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
 		@IUriIdentityService private readonly _uriIdentityService: IUriIdentityService,
 		@IAgentsModeService private readonly _agentsModeService: IAgentsModeService,
+		@IProjectsService projectsService: IProjectsService,
 	) {
 		super();
+
+		// A new chat works in the active project, as one started from the project's row does: making a project active is
+		// choosing it, the way picking it in the Folder chip is
+		this._register(autorun(reader => {
+			const project = projectsService.activeProject.read(reader);
+			if (project) {
+				this._defaultFolder = project.uri;
+			}
+		}));
 
 		// Forget a session's chosen folder once the session is disposed. This
 		// bounds the store to live sessions while keeping the choice available

@@ -272,6 +272,11 @@ export const enum AgentSessionSection {
 
 	// Repository Grouping
 	Repository = 'repository',
+
+	// Status Grouping
+	NeedsYou = 'needsYou',
+	Running = 'running',
+	Recent = 'recent',
 }
 
 export interface IAgentSessionSection {

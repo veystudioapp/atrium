@@ -5,9 +5,11 @@
 
 import type { McpSdkServerConfigWithInstance, McpServerConfig, OnElicitation, Options, PreToolUseHookInput, Settings, SyncHookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { tmpdir } from 'os';
-import { delimiter, dirname, normalize } from '../../../../base/common/path.js';
+import { homedir, tmpdir } from 'os';
+import { delimiter, dirname, join, normalize } from '../../../../base/common/path.js';
+import { isWindows } from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
+import { findExecutable } from '../../../../base/node/processes.js';
 import { rgDiskPath } from '../../../../base/node/ripgrep.js';
 import { AiAgentEnvValue, AiAgentEnvVar } from '../../../chat/common/aiAgentEnv.js';
 import { ClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
@@ -17,6 +19,7 @@ import type { ModelSelection } from '../../common/state/protocol/state.js';
 import { IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildClientToolMcpServer } from './clientTools/claudeClientToolMcpServer.js';
 import { toClaudeSdkModelId } from './claudeModelSelection.js';
+import { toClaudeSdkPermissionMode } from './claudeSessionPermissionMode.js';
 import type { IAgentHostNativeOTelConfig, IAgentHostTraceContext } from '../../common/otel/agentHostOTelService.js';
 import type { ClaudeTransport } from './claudeProxyService.js';
 import { SessionClientToolsDiff } from './clientTools/claudeSessionClientToolsModel.js';
@@ -98,6 +101,13 @@ export interface IBuildOptionsInput {
 	readonly telemetry?: IAgentHostNativeOTelConfig;
 	readonly traceContext?: IAgentHostTraceContext;
 	readonly getUserPromptAdditionalContext?: () => string | undefined;
+	/**
+	 * The configuration directory of the Claude account the chat runs on
+	 * (`CLAUDE_CONFIG_DIR`), or `undefined` for the account the user's own
+	 * `claude` is signed in to. Native transport only: a proxied session's
+	 * credentials are the proxy's.
+	 */
+	readonly claudeConfigDir?: string;
 }
 
 /**
@@ -123,9 +133,13 @@ export async function buildOptions(
 ): Promise<Options> {
 	const isProxy = transport.kind === 'proxy';
 	const subprocessEnv = buildSubprocessEnv(isProxy);
+	if (!isProxy && input.claudeConfigDir) {
+		subprocessEnv['CLAUDE_CONFIG_DIR'] = input.claudeConfigDir;
+	}
 	const telemetryEnv = buildClaudeTelemetryEnv(input.telemetry, input.traceContext);
 	Object.assign(subprocessEnv, telemetryEnv);
 	const resolvedRgDiskPath = await rgDiskPath();
+	const claudeExecutable = transport.kind === 'proxy' ? undefined : await resolveUserClaudeExecutable();
 	const settingsEnv: Record<string, string> = {
 		...telemetryEnv,
 		// Proxied (Copilot-routed) mode points the SDK at the local proxy on a
@@ -175,6 +189,7 @@ export async function buildOptions(
 			? { additionalDirectories: input.additionalDirectories.map(d => d.fsPath) }
 			: {}),
 		executable: process.execPath as 'node',
+		...(claudeExecutable ? { pathToClaudeCodeExecutable: claudeExecutable } : {}),
 		env: subprocessEnv,
 		abortController: input.abortController,
 		allowDangerouslySkipPermissions: true,
@@ -186,7 +201,7 @@ export async function buildOptions(
 		enableFileCheckpointing: true,
 		model: toClaudeSdkModelId(input.model),
 		effort: resolveClaudeEffort(input.model),
-		permissionMode: input.permissionMode,
+		permissionMode: toClaudeSdkPermissionMode(input.permissionMode),
 		...(input.isResume
 			? { resume: input.sessionId, ...(input.resumeSessionAt ? { resumeSessionAt: input.resumeSessionAt } : {}) }
 			: { sessionId: input.sessionId }),
@@ -278,10 +293,12 @@ export function toClaudeMcpServers(
  * because the enumeration never iterates a turn. The caller (`_fetchNativeModels`)
  * aborts the returned `abortController` during teardown, alongside `query.close()`.
  */
-export function buildModelEnumerationOptions(): Options {
+export async function buildModelEnumerationOptions(): Promise<Options> {
+	const claudeExecutable = await resolveUserClaudeExecutable();
 	return {
 		cwd: tmpdir(),
 		executable: process.execPath as 'node',
+		...(claudeExecutable ? { pathToClaudeCodeExecutable: claudeExecutable } : {}),
 		env: buildSubprocessEnv(false),
 		abortController: new AbortController(),
 		systemPrompt: { type: 'preset', preset: 'claude_code' },
@@ -381,6 +398,46 @@ function resolveSignalEndpoint(endpoint: string, signal: 'logs' | 'metrics', pro
 	} catch {
 		return endpoint;
 	}
+}
+
+/**
+ * Environment variable naming the `claude` CLI to run, for an install that is
+ * neither on `PATH` nor in one of {@link wellKnownClaudeInstallPaths}.
+ */
+const ClaudeBinaryEnvVar = 'CLAUDE_BIN';
+
+/**
+ * Where the `claude` CLI installs itself — its own installer, npm-local and
+ * Homebrew — checked when the agent host's `PATH` lacks it, as it does when
+ * the app is started from the Dock rather than from a shell.
+ */
+function wellKnownClaudeInstallPaths(): string[] {
+	const home = homedir();
+	return isWindows
+		? [join(home, '.local', 'bin')]
+		: [join(home, '.local', 'bin'), join(home, '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin'];
+}
+
+let userClaudeExecutable: Promise<string | undefined> | undefined;
+
+/**
+ * The `claude` CLI the user installed and signed in to, so a native
+ * (BYO-Anthropic) session runs the user's own Claude Code — its version, its
+ * settings and its sign-in — rather than the copy bundled with the SDK.
+ * `CLAUDE_BIN` wins, then `PATH`, then the usual install locations. Resolves
+ * to `undefined` when none is found, which leaves the SDK on its bundled copy.
+ * Looked up once per agent host process.
+ */
+export function resolveUserClaudeExecutable(): Promise<string | undefined> {
+	userClaudeExecutable ??= (async () => {
+		const override = process.env[ClaudeBinaryEnvVar];
+		if (override) {
+			return findExecutable(override);
+		}
+		return await findExecutable('claude')
+			?? await findExecutable('claude', undefined, wellKnownClaudeInstallPaths());
+	})();
+	return userClaudeExecutable;
 }
 
 export function buildSubprocessEnv(proxied: boolean = true): Record<string, string | undefined> {

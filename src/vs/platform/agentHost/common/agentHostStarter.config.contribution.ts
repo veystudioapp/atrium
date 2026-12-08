@@ -9,6 +9,7 @@ import { PolicyCategory } from '../../../base/common/policy.js';
 import { AgentHostConfigurationSyncScope, ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationPropertySchema, IConfigurationRegistry } from '../../configuration/common/configurationRegistry.js';
 import { COPILOT_OTEL_CAPTURE_CONTENT_KEY, COPILOT_OTEL_CAPTURE_IDENTITY_KEY, COPILOT_OTEL_ENABLED_KEY, COPILOT_OTEL_ENDPOINT_KEY, COPILOT_OTEL_FILE_PATH_KEY, COPILOT_OTEL_HEADERS_KEY, COPILOT_OTEL_LOCK_CAPTURE_CONTENT_KEY, COPILOT_OTEL_PROTOCOL_KEY, COPILOT_OTEL_RESOURCE_ATTRIBUTES_KEY, COPILOT_OTEL_SERVICE_NAME_KEY, COPILOT_ALLOWED_HARNESSES_KEY, COPILOT_TEMPORARY_ALLOW_LOCAL_HARNESS_KEY, managedSettingValue, thirdPartyAgentEnabledValue } from '../../policy/common/copilotManagedSettings.js';
 import product from '../../product/common/product.js';
+import { AgentHostClaudeAccountsConfigKey, ClaudeAccountsSettingId } from './claudeSessionConfigKeys.js';
 import { Registry } from '../../registry/common/platform.js';
 import {
 	AgentHostAhpJsonlLoggingSettingId,
@@ -420,6 +421,22 @@ configurationRegistry.registerConfiguration({
 			tags: ['experimental', 'advanced'],
 			experiment: { mode: 'auto' },
 			agentHost: { key: AgentHostMcpToolRoutingEnabledConfigKey },
+		},
+		[ClaudeAccountsSettingId]: {
+			type: 'array',
+			markdownDescription: nls.localize('chat.agentHost.claudeAccounts', "Claude accounts a Claude chat can run on besides the one your own `claude` is signed in to. Each is a Claude Code configuration directory with a login of its own, and shares your transcripts, settings, instructions and extensions with your own. Pick the account of a chat in its Account menu before you send its first message. Add accounts with the **Claude: Add Account** command."),
+			items: {
+				type: 'object',
+				properties: {
+					name: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.name', "What the account is called, such as Work.") },
+					configDir: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.configDir', "Its Claude Code configuration directory, absolute or under `~`.") },
+				},
+				required: ['name', 'configDir'],
+				additionalProperties: false,
+			},
+			default: [],
+			scope: ConfigurationScope.APPLICATION,
+			agentHost: { key: AgentHostClaudeAccountsConfigKey, scope: AgentHostConfigurationSyncScope.Local },
 		},
 		[AgentHostClaudeAgentEnabledSettingId]: {
 			type: 'boolean',

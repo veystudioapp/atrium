@@ -145,11 +145,15 @@ function getConfigIcon(property: string, value: unknown | undefined): ThemeIcon 
 		}
 		return Codicon.key;
 	}
+	if (property === ClaudeSessionConfigKey.Account) {
+		return Codicon.account;
+	}
 	if (property === ClaudeSessionConfigKey.PermissionMode && typeof value === 'string') {
 		switch (value) {
 			case 'default': return Codicon.shield;
 			case 'acceptEdits': return Codicon.edit;
 			case 'plan': return Codicon.lightbulb;
+			case 'readOnly': return Codicon.eye;
 			case 'auto': return Codicon.sparkle;
 			case 'bypassPermissions': return Codicon.warning;
 		}
