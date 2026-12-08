@@ -61,10 +61,11 @@ export class SCMActiveRepositoryController extends Disposable implements IWorkbe
 
 		this._countBadgeConfig = observableConfigValue<'all' | 'focused' | 'off'>('scm.countBadge', 'all', this.configurationService);
 
-		// All repositories, whether selected in the Repositories view or not, except the hidden ones
+		// The repositories the Source Control view shows, which are those of the active project, so that the
+		// badge counts the changes the view lists
 		this._repositories = observableFromEvent(this,
-			this.scmViewService.onDidChangeRepositories,
-			() => this.scmViewService.repositories);
+			Event.any<unknown>(this.scmViewService.onDidChangeRepositories, this.scmViewService.onDidChangeVisibleRepositories),
+			() => this.scmViewService.visibleRepositories);
 
 		this._activeRepositoryHistoryItemRefName = derived(reader => {
 			const activeRepository = this.scmViewService.activeRepository.read(reader);

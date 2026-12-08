@@ -193,6 +193,7 @@ import { IChatPetService } from '../../chatPetService.js';
 import { DelegationSessionPickerActionItem } from './delegationSessionPickerActionItem.js';
 import { ModelPickerActionItem, IModelPickerDelegate, IModelPickerPresentationOptions } from './modelPicker/modelPickerActionItem.js';
 import { withoutFusionEffortLevel } from './modelPicker/modelPickerModelConfig.js';
+import { ClaudePlanUsageWidget } from './claudePlanUsageWidget.js';
 import { showModelPickerMenu } from './modelPicker/modelPickerMenu.js';
 import { CLAUDE_AGENT_PROVIDER_ID } from '../../../../../../platform/agentHost/common/agent.js';
 import { AGENT_SDK_SETUP_RELOAD_COMMAND_ID } from '../../agentSessions/agentHost/agentHostSdkSetupNotification.js';
@@ -661,6 +662,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 	readonly onDidDismissGoalBanner: Event<void> = this._onDidDismissGoalBanner.event;
 
 	private contextUsageWidget?: ChatContextUsageWidget;
+	private planUsageWidget?: ClaudePlanUsageWidget;
 	private contextUsageWidgetContainer!: HTMLElement;
 	private contextUsageWidgetHome!: HTMLElement;
 	private inputEditorTrailingSpace = 0;
@@ -3577,6 +3579,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		const sessionType = delegateSessionType || (sessionResource ? getChatSessionType(sessionResource) : '');
 
 		this.agentSessionTypeKey.set(sessionType);
+		this.planUsageWidget?.setVisible(this._usesCompactModelMenu());
 		this.chatSessionSupportsDelegationKey.set(this.chatSessionsService.supportsDelegationForSessionType(sessionType));
 	}
 
@@ -3775,6 +3778,8 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 				this.contextUsageWidget?.updateSessionCost(model.sessionCost);
 			} else if (e.kind === 'completedRequest') {
 				this.contextUsageWidget?.update(model.lastRequest);
+				// A turn is what moves the plan usage.
+				this.planUsageWidget?.refresh();
 			}
 		}));
 
@@ -4103,6 +4108,9 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			this._modelConfigStore.onDidChange,
 		);
 		this.contextUsageWidgetContainer.appendChild(this.contextUsageWidget.domNode);
+		this.planUsageWidget = this._register(this.instantiationService.createInstance(ClaudePlanUsageWidget));
+		this.contextUsageWidgetContainer.prepend(this.planUsageWidget.domNode);
+		this.planUsageWidget.setVisible(this._usesCompactModelMenu());
 
 		if (this.options.enableImplicitContext && !this._implicitContext) {
 			this._implicitContext = this._register(
@@ -4880,6 +4888,12 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			}));
 		}
 		dom.append(responsivePickerContainer, genericChipsContainer);
+		// One toolbar row inside the input: the secondary pickers (approvals, account, folder) and the context
+		// usage sit between the input actions and the send button instead of on their own row below the input.
+		if (this.options.renderStyle !== 'compact' && !this.options.isSessionsWindow && !this.options.renderInputToolbarBelowInput) {
+			toolbarsContainer.classList.add('chat-input-toolbars-merged');
+			toolbarsContainer.append(this.secondaryToolbarContainer);
+		}
 		if (this.options.renderSecondaryToolbar !== false) {
 			this._register(this.secondaryToolbar.onDidChangeMenuItems(() => {
 				this.updateChatSessionPickerContainer();

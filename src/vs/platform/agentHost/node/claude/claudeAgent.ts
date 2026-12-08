@@ -7,7 +7,7 @@ import type { CCAModel } from '@vscode/copilot-api';
 import type { ModelInfo, OnElicitation, Options, SDKSessionInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as fs from 'fs/promises';
-import { Limiter, retry, SequencerByKey } from '../../../../base/common/async.js';
+import { Limiter, raceTimeout, retry, SequencerByKey } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -51,6 +51,7 @@ import { projectFromCopilotContext } from '../copilot/copilotGitProject.js';
 import { ICopilotApiService } from '../shared/copilotApiService.js';
 import { ClaudeSdkPackage, IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildModelEnumerationOptions } from './claudeSdkOptions.js';
+import { CLAUDE_PLAN_USAGE_META_KEY, CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, parseClaudePlanUsage, type IClaudePlanUsage } from '../../common/claudePlanUsage.js';
 import { isClaudeAccountSetUp, resolveClaudeTransportMode, type ClaudeTransportMode } from './claudeTransportMode.js';
 import { mergeClaudeModelCatalogs, resolveClaudeSessionTransport } from './claudeModelSelection.js';
 import { mapSessionMessagesToTurns, resolveForkAnchorUuid } from './claudeReplayMapper.js';
@@ -75,6 +76,19 @@ const USER_AGENT_PREFIX = 'vscode_claude_code';
 
 /** Where a user goes to establish Claude credentials; the workbench labels the link. */
 const CLAUDE_SETUP_DOCS_URL = 'https://code.claude.com/docs/en/third-party-integrations';
+
+/** How long the CLI gets to report the plan usage before the meter stops waiting. */
+const PLAN_USAGE_TIMEOUT_MS = 20_000;
+
+/**
+ * A prompt that never yields, for a query that only sends control requests (models, account, usage): no turn runs and
+ * no transcript is written.
+ */
+function createNeverYieldingPrompt(): AsyncIterable<SDKUserMessage> {
+	return {
+		[Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<SDKUserMessage>>(() => { /* never resolves */ }) }),
+	};
+}
 
 /**
  * Returns true if `m` is a Claude-family model that should be advertised
@@ -708,6 +722,16 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		// reactive re-resolve — the next session simply reads it live.
 		queueMicrotask(() => { void this._startModelRefresh(); });
 
+		// A client asks for the plan usage by setting a fresh nonce; see `claudePlanUsage.ts`.
+		this._register(this._configurationService.onDidRootConfigChange(() => {
+			const request = this._configurationService.getRootConfigValues?.()[CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY];
+			if (typeof request === 'string' && request !== this._lastPlanUsageRequest) {
+				this._lastPlanUsageRequest = request;
+				this._configurationService.updateRootConfig({ [CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY]: undefined });
+				void this._refreshPlanUsage();
+			}
+		}));
+
 		this._sdkSetupChannel = this._register(new AgentSdkSetupChannel({
 			id: this.id,
 			sdkPackage: ClaudeSdkPackage,
@@ -1016,13 +1040,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	 * filesystem can see it. When it says no, the catalog is published empty.
 	 */
 	private async _fetchNativeModels(): Promise<readonly IAgentModelInfo[]> {
-		// A prompt iterable that never yields: enumeration only needs the
-		// control-request channel (`Query.supportedModels()`), not a real turn.
-		const neverYieldingPrompt: AsyncIterable<SDKUserMessage> = {
-			[Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<SDKUserMessage>>(() => { /* never resolves */ }) }),
-		};
 		const options = await buildModelEnumerationOptions();
-		const query = await this._sdkService.query({ prompt: neverYieldingPrompt, options });
+		const query = await this._sdkService.query({ prompt: createNeverYieldingPrompt(), options });
 		try {
 			const [account, models] = await Promise.all([query.accountInfo(), query.supportedModels()]);
 			const setUp = isClaudeAccountSetUp(account);
@@ -1043,6 +1062,42 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			// belt-and-suspenders teardown for anything `close()` leaves pending.
 			query.close();
 			options.abortController?.abort();
+		}
+	}
+
+	private _lastPlanUsageRequest: string | undefined;
+	private _planUsageRefresh: Promise<void> | undefined;
+
+	/** Asks the CLI for the plan usage of the user's own account and publishes it, once at a time. */
+	private _refreshPlanUsage(): Promise<void> {
+		this._planUsageRefresh ??= this._fetchPlanUsage()
+			.then(usage => this._configurationService.publishRootTransientValues?.({ [CLAUDE_PLAN_USAGE_META_KEY]: usage }))
+			.finally(() => { this._planUsageRefresh = undefined; });
+		return this._planUsageRefresh;
+	}
+
+	/**
+	 * The numbers `/usage` shows, asked the way {@link _fetchNativeModels} asks for models: a throwaway query whose
+	 * prompt never yields, so no turn runs, and one control request. The CLI holds the OAuth token and knows the
+	 * endpoint, so it is asked rather than imitated. The request is experimental in the SDK, so a failure is an answer.
+	 */
+	private async _fetchPlanUsage(): Promise<IClaudePlanUsage> {
+		try {
+			const options = await buildModelEnumerationOptions();
+			const query = await this._sdkService.query({ prompt: createNeverYieldingPrompt(), options });
+			try {
+				const answer = await raceTimeout(query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), PLAN_USAGE_TIMEOUT_MS);
+				if (answer === undefined) {
+					return { available: false, windows: [], error: localize('claudeAgent.planUsageTimeout', "Claude did not report its plan usage in time."), observedAt: Date.now() };
+				}
+				return parseClaudePlanUsage(answer, Date.now());
+			} finally {
+				query.close();
+				options.abortController?.abort();
+			}
+		} catch (error) {
+			this._logService.warn('[Claude] Could not read the plan usage', error);
+			return { available: false, windows: [], error: error instanceof Error ? error.message : String(error), observedAt: Date.now() };
 		}
 	}
 
