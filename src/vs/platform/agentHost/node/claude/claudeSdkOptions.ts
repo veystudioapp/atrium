@@ -153,7 +153,10 @@ export async function buildOptions(
 				ANTHROPIC_AUTH_TOKEN: `${transport.handle.nonce}.${input.sessionId}`,
 			}
 			: {}),
-		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+		// Copilot-routed runs keep Anthropic-direct traffic off. Native runs are the
+		// user's own account and behave like their CLI, whose feature flags also
+		// decide which models (e.g. 1M-context Opus) it offers.
+		...(transport.kind === 'proxy' ? { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } : {}),
 		USE_BUILTIN_RIPGREP: '0',
 		// Attribute the CLI's tool subprocesses (`gh`, …) to VS Code.
 		// `settings.env` is what the CLI layers onto the commands it runs, so it
@@ -302,11 +305,6 @@ export async function buildModelEnumerationOptions(): Promise<Options> {
 		env: buildSubprocessEnv(false),
 		abortController: new AbortController(),
 		systemPrompt: { type: 'preset', preset: 'claude_code' },
-		settings: {
-			env: {
-				CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-			},
-		},
 	};
 }
 

@@ -326,7 +326,7 @@ export interface IEditorOptions {
 	scrollBeyondLastColumn?: number;
 	/**
 	 * Enable that the editor animates scrolling to a position.
-	 * Defaults to false.
+	 * Defaults to true.
 	 */
 	smoothScrolling?: boolean;
 	/**
@@ -6948,7 +6948,7 @@ export const EditorOptions = {
 	)),
 	smartSelect: register(new SmartSelect()),
 	smoothScrolling: register(new EditorBooleanOption(
-		EditorOption.smoothScrolling, 'smoothScrolling', false,
+		EditorOption.smoothScrolling, 'smoothScrolling', true,
 		{ description: nls.localize('smoothScrolling', "Controls whether the editor will scroll using an animation.") }
 	)),
 	stopRenderingLineAfter: register(new EditorIntOption(

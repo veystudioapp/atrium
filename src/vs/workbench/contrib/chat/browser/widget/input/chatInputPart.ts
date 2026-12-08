@@ -19,6 +19,7 @@ import { IAction } from '../../../../../../base/common/actions.js';
 import { equals as arraysEqual } from '../../../../../../base/common/arrays.js';
 import { DeferredPromise, RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { IActionWidgetService } from '../../../../../../platform/actionWidget/browser/actionWidget.js';
+import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IStringDictionary } from '../../../../../../base/common/collections.js';
 import { isDefined } from '../../../../../../base/common/types.js';
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
@@ -192,6 +193,9 @@ import { IChatPetService } from '../../chatPetService.js';
 import { DelegationSessionPickerActionItem } from './delegationSessionPickerActionItem.js';
 import { ModelPickerActionItem, IModelPickerDelegate, IModelPickerPresentationOptions } from './modelPicker/modelPickerActionItem.js';
 import { withoutFusionEffortLevel } from './modelPicker/modelPickerModelConfig.js';
+import { showModelPickerMenu } from './modelPicker/modelPickerMenu.js';
+import { CLAUDE_AGENT_PROVIDER_ID } from '../../../../../../platform/agentHost/common/agent.js';
+import { AGENT_SDK_SETUP_RELOAD_COMMAND_ID } from '../../agentSessions/agentHost/agentHostSdkSetupNotification.js';
 import { getChatSessionTelemetryContext, getChatSessionTelemetryIds } from '../../../common/chatService/chatServiceTelemetry.js';
 import { IAgentHostConnectionsService } from '../../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { createAgentPickerInAttachContext, IModePickerDelegate, ModePickerActionItem } from './modePickerActionItem.js';
@@ -1237,6 +1241,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		@IMenuService private readonly menuService: IMenuService,
 		@ITelemetryService private readonly telemetryService: ITelemetryService,
 		@IActionWidgetService private readonly actionWidgetService: IActionWidgetService,
+		@ICommandService private readonly commandService: ICommandService,
 	) {
 		super();
 		// Registered before anything else here, so every listener below reads the models after the change.
@@ -1802,7 +1807,24 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 	}
 
 	private _createModelPickerDelegate(): IModelPickerDelegate {
-		return {
+		const delegate: IModelPickerDelegate = {
+			// Claude chats get a compact menu: models with their effort levels in a submenu.
+			showPicker: anchor => {
+				if (!this._usesCompactModelMenu()) {
+					return false;
+				}
+				showModelPickerMenu(this.actionWidgetService, anchor, delegate, delegate.modelConfiguration ?? this._modelConfigStore, {
+					// The SDK's default row, published as "Inherit", passes no model of its own.
+					isTrailingModel: model => /(?:^|:)default$/.test(model.metadata.id),
+					getTrailingModelDetail: () => localize('chat.modelPickerMenu.inheritDetail', "Uses the model set for the Claude CLI"),
+					footerActions: [{
+						label: localize('chat.modelPickerMenu.reload', "Reload Models"),
+						icon: Codicon.refresh,
+						run: () => this.commandService.executeCommand(AGENT_SDK_SETUP_RELOAD_COMMAND_ID, CLAUDE_AGENT_PROVIDER_ID).catch(onUnexpectedError),
+					}],
+				});
+				return true;
+			},
 			currentModel: this._currentLanguageModel,
 			setModel: (model: ILanguageModelChatMetadataAndIdentifier) => {
 				const previousModelIdentifier = this._currentLanguageModel.get()?.identifier;
@@ -1836,6 +1858,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 				? withoutFusionEffortLevel(this._modelConfigStore, modelId => this.languageModelsService.lookupLanguageModel(modelId))
 				: this._modelConfigStore,
 		};
+		return delegate;
 	}
 
 	private _getModelPickerPresentationOptions(): IModelPickerPresentationOptions {
@@ -1846,7 +1869,12 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			showUnavailableFeatured: useRichPicker && !this.getAgentModelPreferences()?.required,
 			showAutoModel: this._showAutoModel(),
 			showModelIcon: this.options.isSessionsWindow || !this._usesHarnessProviderIcon(),
+			inlineConfiguration: this._usesCompactModelMenu(),
 		};
+	}
+
+	private _usesCompactModelMenu(): boolean {
+		return this.getCurrentSessionType() === SessionType.AgentHostClaude;
 	}
 
 	private _usesHarnessProviderIcon(): boolean {

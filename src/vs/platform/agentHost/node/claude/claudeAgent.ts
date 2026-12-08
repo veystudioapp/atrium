@@ -154,11 +154,8 @@ const SDK_DEFAULT_MODEL_VALUE = 'default';
 
 /**
  * Whether `m` is the SDK's {@link SDK_DEFAULT_MODEL_VALUE} alias rather than a
- * real model. The alias resolves to a concrete model (`ModelInfo.resolvedModel`)
- * that the catalog already offers as its own row, so it adds no reachable
- * capability — and next to the Copilot-routed models it reads as a third,
- * unrelated choice whose target is invisible, which is why it is dropped from
- * the published catalog (microsoft/vscode#329983).
+ * real model. It is published as "Inherit": a chat on it follows the model the
+ * user's CLI is configured with instead of pinning one.
  */
 function isSdkDefaultModel(m: ModelInfo): boolean {
 	return m.value === SDK_DEFAULT_MODEL_VALUE;
@@ -179,10 +176,28 @@ export function fromSdkModelInfo(m: ModelInfo, provider: AgentProvider): IAgentM
 		// SDK-canonical id (`m.value`, e.g. `claude-sonnet-4-5-20250929`). Native
 		// ids are SDK format end to end; `toSdkModelId` is identity at this seam.
 		id: m.value,
-		name: m.displayName,
+		name: isSdkDefaultModel(m) ? localize('claudeAgent.inheritModel', "Inherit") : getVersionedModelName(m),
 		supportsVision: false,
 		...(configSchema ? { configSchema } : {}),
 	};
+}
+
+/**
+ * The SDK's display name with the version its row resolves to, e.g. `Haiku`
+ * over `claude-haiku-5-5` reads `Haiku 5.5`, and `Opus (1M context)` reads
+ * `Opus 5.5 (1M context)`. Names that already carry a version, or whose
+ * family does not match the resolved id, are kept as the SDK wrote them.
+ */
+function getVersionedModelName(m: ModelInfo): string {
+	const parsed = tryParseClaudeModelId(m.resolvedModel ?? m.value);
+	if (!parsed?.version || /\d/.test(m.displayName)) {
+		return m.displayName;
+	}
+	const family = /^(?<family>[A-Za-z]+)(?<rest>.*)$/.exec(m.displayName)?.groups;
+	if (!family || family.family.toLowerCase() !== parsed.name) {
+		return m.displayName;
+	}
+	return `${family.family} ${parsed.version}${family.rest}`;
 }
 
 // Narrowing an arbitrary runtime value to the closed `ClaudePermissionMode`
@@ -1017,9 +1032,12 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			if (!setUp) {
 				return [];
 			}
-			return models
-				.filter(m => !isSdkDefaultModel(m))
-				.map(m => fromSdkModelInfo(m, this.id));
+			// The SDK's default row passes no model of its own, so the chat runs on
+			// whatever the CLI is configured with; it is offered last, as "Inherit".
+			return [
+				...models.filter(m => !isSdkDefaultModel(m)),
+				...models.filter(isSdkDefaultModel),
+			].map(m => fromSdkModelInfo(m, this.id));
 		} finally {
 			// `close()` terminates the subprocess; aborting the controller is a
 			// belt-and-suspenders teardown for anything `close()` leaves pending.

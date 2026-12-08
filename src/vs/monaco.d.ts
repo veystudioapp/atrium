@@ -3479,7 +3479,7 @@ declare namespace monaco.editor {
 		scrollBeyondLastColumn?: number;
 		/**
 		 * Enable that the editor animates scrolling to a position.
-		 * Defaults to false.
+		 * Defaults to true.
 		 */
 		smoothScrolling?: boolean;
 		/**

@@ -35,6 +35,8 @@ export interface IModelPickerPresentationOptions {
 	readonly showModelIcon: boolean;
 	/** Use one labeled trigger for a picker that presents model and configuration together. */
 	readonly singleButton?: boolean;
+	/** Use one trigger that shows the model icon and reads "<model> · <effort>". */
+	readonly inlineConfiguration?: boolean;
 }
 
 export interface IModelPickerDelegate {

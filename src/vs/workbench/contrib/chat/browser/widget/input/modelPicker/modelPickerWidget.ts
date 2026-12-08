@@ -57,7 +57,7 @@ import { renderModelConfigurationButton } from './modelPickerConfiguration.js';
 import { getCompactModelPickerIcon } from './modelProviderIcons.js';
 import { ITabbedModelPickerContext, TabbedModelPicker } from './modelPickerTabbedWidget.js';
 import { IModelPickerOpenTrigger, ModelPickerTelemetrySession } from './modelPickerTelemetry.js';
-import { getModelConfigProperty, MODEL_CONFIG_GROUP_EFFORT, whenModelConfigValuesSaved } from './modelPickerModelConfig.js';
+import { getModelConfigDisplayValues, getModelConfigProperty, MODEL_CONFIG_GROUP_EFFORT, whenModelConfigValuesSaved } from './modelPickerModelConfig.js';
 import { IModelPickerProviderPlaceholder } from './modelPickerTabs.js';
 import { getOrganizationDefaultDescription, getOrganizationDefaultModel } from './modelPickerBadges.js';
 import { formatLocalModelOnDeviceName, ILocalModelPickerActionEvent, isLocalModelDirectRow, ModelPickerLocalModels } from './modelPickerLocalModelItems.js';
@@ -995,14 +995,16 @@ export class ModelPickerWidget extends Disposable {
 		const nameChildren: (HTMLElement | string)[] = [];
 		const compact = this._compact?.get() ?? false;
 		const minimal = this._minimal?.get() ?? false;
-		const singleButton = presentation.singleButton === true && !comparisonSummary;
-		this._nameButton.classList.toggle('chat-phone-input-chip', singleButton);
+		const inlineConfiguration = presentation.inlineConfiguration === true && !comparisonSummary;
+		const phoneChip = presentation.singleButton === true && !comparisonSummary;
+		const singleButton = phoneChip || inlineConfiguration;
+		this._nameButton.classList.toggle('chat-phone-input-chip', phoneChip);
 		const modelIcon = comparisonBusy ? Codicon.loadingCompact : comparisonSummary ? Codicon.compare : shownModel
-			? (presentation.showModelIcon
+			? (presentation.showModelIcon || inlineConfiguration
 				? getCompactModelPickerIcon(shownModel)
 				: shownModel.metadata.statusIcon ? getCompactCodicon(shownModel.metadata.statusIcon) : undefined)
 			: undefined;
-		if (modelIcon && !noModelsAvailable && !singleButton) {
+		if (modelIcon && !noModelsAvailable && !phoneChip) {
 			nameChildren.push(renderIcon(modelIcon));
 		}
 		// A "Models" placeholder (no badge) beats a dead-end label while unavailable — the hover and
@@ -1019,12 +1021,17 @@ export class ModelPickerWidget extends Disposable {
 					: (name ?? this._getFusionAutoName(models) ?? localize('chat.modelPicker.fusion', "Copilot Fusion"));
 		const showModelLabel = singleButton || ((!comparisonSummary || noModelsAvailable) && (!compact || !modelIcon || noModelsAvailable));
 		if (showModelLabel) {
-			nameChildren.push(dom.$('span.chat-input-picker-label', undefined, modelLabel));
+			const effortLabel = inlineConfiguration && name && !unavailable
+				? getModelConfigDisplayValues(shownModel, configurationAccess).find(value => value.group === MODEL_CONFIG_GROUP_EFFORT)?.label
+				: undefined;
+			nameChildren.push(dom.$('span.chat-input-picker-label', undefined, effortLabel
+				? localize('chat.modelPicker.modelWithEffort', "{0} · {1}", modelLabel, effortLabel)
+				: modelLabel));
 		}
 		if (this._badgeIcon) {
 			nameChildren.push(this._badgeIcon);
 		}
-		if (singleButton) {
+		if (phoneChip) {
 			nameChildren.push(renderModelChipChevron());
 		}
 		dom.reset(this._nameButton, ...nameChildren);

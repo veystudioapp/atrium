@@ -4,9 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { URI } from '../../../../../../base/common/uri.js';
-import { dirname } from '../../../../../../base/common/resources.js';
+import { basename, dirname } from '../../../../../../base/common/resources.js';
 import { IFileService } from '../../../../../files/common/files.js';
-import { detectPluginFormat, readAgentComponents, readSkills, toParsedAgent, toParsedSkill, type INamedPluginResource, type IParsedAgent, type IParsedSkill } from '../../../../../agentPlugins/common/pluginParsers.js';
+import { detectPluginFormat, readAgentComponents, readSkills, toParsedAgent, toParsedSkill, type IAgentPluginResource, type INamedPluginResource, type IParsedAgent, type IParsedSkill } from '../../../../../agentPlugins/common/pluginParsers.js';
 import { CustomizationType } from '../../../../common/state/protocol/channels-session/state.js';
 
 /**
@@ -55,6 +55,30 @@ async function excludeNativePluginSkills<T extends INamedPluginResource>(skills:
 	return skills.filter((_, i) => !isPluginDir[i]);
 }
 
+/**
+ * Reads the slash commands under a `.claude/commands` directory, including
+ * its subdirectories. Like the Claude CLI, a command is named by its path:
+ * `commands/dev/cook.md` is `dev:cook`, and `commands/review.md` is `review`.
+ */
+async function readCommands(commandsDir: URI, fileService: IFileService): Promise<IAgentPluginResource[]> {
+	const commands: IAgentPluginResource[] = [];
+	const visit = async (dir: URI, prefix: readonly string[]): Promise<void> => {
+		let children;
+		try {
+			children = (await fileService.resolve(dir)).children ?? [];
+		} catch {
+			return;
+		}
+		const files = await readAgentComponents([dir], fileService, { deduplicateByName: false });
+		for (const file of files) {
+			commands.push({ ...file, name: [...prefix, basename(file.uri).replace(/\.md$/i, '')].join(':') });
+		}
+		await Promise.all(children.filter(child => child.isDirectory).map(child => visit(child.resource, [...prefix, child.name])));
+	};
+	await visit(commandsDir, []);
+	return commands.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function scanClaudeCustomizationScope(
 	scope: URI,
 	fileService: IFileService,
@@ -64,7 +88,7 @@ export async function scanClaudeCustomizationScope(
 	const [agentResources, skillResources, commandResources] = await Promise.all([
 		readAgentComponents([agentsDir], fileService),
 		readSkills(skillsDir, [skillsDir], fileService),
-		includeCommands ? readAgentComponents([commandsDir], fileService) : [],
+		includeCommands ? readCommands(commandsDir, fileService) : [],
 	]);
 	const agents = new Map<string, IParsedAgent>();
 	const skills = new Map<string, IParsedSkill>();
