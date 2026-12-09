@@ -2062,7 +2062,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		const branch = this.scmService.getRepository(folder)?.provider.historyProvider.get()?.historyItemRef.get()?.name;
 		const path = folder.scheme === Schemas.file ? folder.fsPath : folder.toString(true);
 		const where = branch
-			? localize('newChatLocation.branch', "Working in {0} on $(git-branch) {1}", name, escapeMarkdownSyntaxTokens(branch))
+			? localize('newChatLocation.branch', "Working in {0} on {1}", name, `$(git-branch) ${escapeMarkdownSyntaxTokens(branch)}`)
 			: localize('newChatLocation', "Working in {0}", name);
 		return new MarkdownString(`${where}\n\n$(folder) ${escapeMarkdownSyntaxTokens(path)}`, { supportThemeIcons: true });
 	}

@@ -102,7 +102,7 @@ export async function generateCommitMessage(repository: Repository, token: Cance
 function runClaude(claude: string, args: string[], prompt: string, cwd: string, token: CancellationToken): Promise<string> {
 	return new Promise<string>((resolve, reject) => {
 		const env = { ...process.env };
-		delete env['ELECTRON_RUN_AS_NODE'];
+		delete env.ELECTRON_RUN_AS_NODE;
 		for (const key of Object.keys(env)) {
 			if (key.startsWith('VSCODE_')) {
 				delete env[key];
@@ -154,7 +154,7 @@ function runClaude(claude: string, args: string[], prompt: string, cwd: string, 
 /** Drops a code fence the model wrapped the message in despite being told not to. */
 function stripCodeFence(message: string): string {
 	const fenced = /^```[\w-]*\n(?<body>[\s\S]*?)\n```$/.exec(message.trim());
-	return (fenced?.groups?.['body'] ?? message).trim();
+	return (fenced?.groups?.body ?? message).trim();
 }
 
 /** The user's `claude`: `CLAUDE_BIN`, else on `PATH`, else in one of the places its installers put it. */

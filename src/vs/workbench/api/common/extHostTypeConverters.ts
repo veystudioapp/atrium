@@ -58,8 +58,7 @@ import { IChatMessageDataPart, IChatResponseDataPart, IChatResponsePromptTsxPart
 import { DebugTreeItemCollapsibleState, IDebugVisualizationTreeItem } from './debugStubTypes.js';
 import { McpServerDefinition as McpServerDefinitionType, McpServerLaunch, McpServerTransportType } from '../../contrib/mcp/common/mcpTypes.js';
 import * as notebooks from './notebookStubTypes.js';
-import { CellEditType } from './notebookStubTypes.js';
-import { ICellRange } from './notebookStubTypes.js';
+import { CellEditType, ICellRange } from './notebookStubTypes.js';
 import { InputValidationType } from '../../contrib/scm/common/scm.js';
 import * as search from '../../contrib/search/common/search.js';
 import { CoverageDetails, DetailType, ICoverageCount, IFileCoverage, ISerializedTestResults, ITestErrorMessage, ITestItem, ITestRunProfileReference, ITestTag, TestMessageType, TestResultItem, TestId, TestRunProfileBitset, denamespaceTestTag, namespaceTestTag } from './testingStubTypes.js';

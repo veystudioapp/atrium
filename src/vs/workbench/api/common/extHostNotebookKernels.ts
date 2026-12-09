@@ -20,12 +20,10 @@ import { ExtHostCell, ExtHostNotebookDocument } from './extHostNotebookDocument.
 import * as extHostTypeConverters from './extHostTypeConverters.js';
 import { NotebookCellOutput, NotebookControllerAffinity2, NotebookVariablesRequestKind } from './extHostTypes.js';
 import { asWebviewUri } from '../../contrib/webview/common/webview.js';
-import { INotebookKernelSourceAction } from './notebookStubTypes.js';
-import { CellExecutionUpdateType } from './notebookStubTypes.js';
+import { CellExecutionUpdateType, INotebookKernelSourceAction, variablePageSize } from './notebookStubTypes.js';
 import { checkProposedApiEnabled } from '../../services/extensions/common/extensions.js';
 import { SerializableObjectWithBuffers } from '../../services/extensions/common/proxyIdentifier.js';
 import * as vscode from 'vscode';
-import { variablePageSize } from './notebookStubTypes.js';
 
 interface IKernelData {
 	extensionId: ExtensionIdentifier;

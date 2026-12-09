@@ -99,7 +99,7 @@ export interface IOutputItemDto {
 export interface IOutputDto {
 	outputs: IOutputItemDto[];
 	outputId: string;
-	metadata?: Record<string, any>;
+	metadata?: Record<string, unknown>;
 }
 
 export type NotebookCellTextModelSplice<T> = [

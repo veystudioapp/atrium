@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { RootState } from './state/protocol/state.js';
+import type { RootState } from '../state/protocol/state.js';
 
 /**
  * How much of a claude.ai plan's rate limits the user's own `claude` account has used: the numbers `/usage` in the

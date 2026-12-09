@@ -85,6 +85,8 @@ export class ProjectsBar extends Disposable {
 	private projectCount = 0;
 	/** The folder of the project being dragged in this bar, while one is. */
 	private draggedProject: string | undefined;
+	/** The rows of the projects, as last rendered. */
+	private projectItems: HTMLElement[] = [];
 
 	constructor(
 		/** The height of an avatar's row, the same as an entry of the activity bar. */
@@ -126,6 +128,7 @@ export class ProjectsBar extends Disposable {
 	private render(projects: readonly IWorkspaceFolder[], activeProject: IWorkspaceFolder | undefined, activities: ReadonlyMap<string, IProjectActivity>): void {
 		this.renderDisposables.clear();
 		clearNode(this.element);
+		this.projectItems = [];
 
 		for (const project of projects) {
 			this.renderProject(project, project === activeProject, projects.length, activities.get(project.uri.toString()));
@@ -147,6 +150,7 @@ export class ProjectsBar extends Disposable {
 			'aria-label': label,
 		}));
 		item.classList.toggle('active', active);
+		this.projectItems.push(item);
 		const avatar = append(item, $('.project-avatar'));
 		avatar.textContent = getAvatarLetter(project.name);
 		avatar.style.backgroundColor = `var(--project-avatar-color-${getAvatarColorIndex(project)})`;
@@ -213,8 +217,8 @@ export class ProjectsBar extends Disposable {
 		this.renderDisposables.add(addDisposableListener(item, EventType.DRAG_END, () => {
 			this.draggedProject = undefined;
 			item.classList.remove('dragging');
-			for (const marked of this.element.querySelectorAll('.drop-before, .drop-after')) {
-				marked.classList.remove('drop-before', 'drop-after');
+			for (const projectItem of this.projectItems) {
+				projectItem.classList.remove('drop-before', 'drop-after');
 			}
 		}));
 		this.renderDisposables.add(addDisposableListener(item, EventType.DRAG_OVER, e => {

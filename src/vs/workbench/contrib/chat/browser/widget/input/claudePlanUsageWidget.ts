@@ -12,7 +12,7 @@ import { Codicon } from '../../../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
-import { CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, getClaudePlanUsageHeadline, readClaudePlanUsage, type IClaudePlanUsage, type IClaudePlanUsageWindow } from '../../../../../../platform/agentHost/common/claudePlanUsage.js';
+import { CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, getClaudePlanUsageHeadline, readClaudePlanUsage, type IClaudePlanUsage, type IClaudePlanUsageWindow } from '../../../../../../platform/agentHost/common/meta/claudePlanUsage.js';
 import { IAgentHostService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { ActionType } from '../../../../../../platform/agentHost/common/state/sessionActions.js';
 import { ROOT_STATE_URI } from '../../../../../../platform/agentHost/common/state/sessionState.js';

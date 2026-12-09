@@ -5,6 +5,7 @@
 
 import { VSBuffer, decodeBase64 } from '../../../base/common/buffer.js';
 import { revive } from '../../../base/common/marshalling.js';
+import { hasKey } from '../../../base/common/types.js';
 import { IBulkEditService, ResourceFileEdit, ResourceTextEdit } from '../../../editor/browser/services/bulkEditService.js';
 import { WorkspaceEdit } from '../../../editor/common/languages.js';
 import { ILogService } from '../../../platform/log/common/log.js';
@@ -56,9 +57,8 @@ export function reviveWorkspaceEditDto(data: IWorkspaceEditDto | undefined, uriI
 	if (!data || !data.edits) {
 		return <WorkspaceEdit>data;
 	}
-	const result = revive<WorkspaceEdit>(data);
 	// Notebook cell edits are dropped: the notebook feature has been removed.
-	result.edits = result.edits.filter(edit => !('cellEdit' in edit));
+	const result = revive<WorkspaceEdit>({ ...data, edits: data.edits.filter(edit => !hasKey(edit, { cellEdit: true })) });
 	for (const edit of result.edits) {
 		if (ResourceTextEdit.is(edit)) {
 			edit.resource = uriIdentityService.asCanonicalUri(edit.resource);

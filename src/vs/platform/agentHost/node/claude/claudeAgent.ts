@@ -51,7 +51,7 @@ import { projectFromCopilotContext } from '../copilot/copilotGitProject.js';
 import { ICopilotApiService } from '../shared/copilotApiService.js';
 import { ClaudeSdkPackage, IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildModelEnumerationOptions } from './claudeSdkOptions.js';
-import { CLAUDE_PLAN_USAGE_META_KEY, CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, parseClaudePlanUsage, type IClaudePlanUsage } from '../../common/claudePlanUsage.js';
+import { CLAUDE_PLAN_USAGE_META_KEY, CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, parseClaudePlanUsage, type IClaudePlanUsage } from '../../common/meta/claudePlanUsage.js';
 import { isClaudeAccountSetUp, resolveClaudeTransportMode, type ClaudeTransportMode } from './claudeTransportMode.js';
 import { mergeClaudeModelCatalogs, resolveClaudeSessionTransport } from './claudeModelSelection.js';
 import { mapSessionMessagesToTurns, resolveForkAnchorUuid } from './claudeReplayMapper.js';
