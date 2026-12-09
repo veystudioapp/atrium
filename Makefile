@@ -6,4 +6,4 @@ build-macos:
 
 # Open the built app
 run:
-	open "../VSCode-darwin-arm64/Code - OSS.app"
+	open "../VSCode-darwin-arm64/Atrium.app"

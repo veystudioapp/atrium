@@ -8,10 +8,10 @@
 AppId={#AppId}
 AppName={#NameLong}
 AppVerName={#NameVersion}
-AppPublisher=Microsoft Corporation
-AppPublisherURL=https://code.visualstudio.com/
-AppSupportURL=https://code.visualstudio.com/
-AppUpdatesURL=https://code.visualstudio.com/
+AppPublisher=Atrium
+AppPublisherURL=https://github.com/veystudioapp/vscode-lite
+AppSupportURL=https://github.com/veystudioapp/vscode-lite
+AppUpdatesURL=https://github.com/veystudioapp/vscode-lite/releases
 DefaultGroupName={#NameLong}
 AllowNoIcons=yes
 OutputDir={#OutputDir}
