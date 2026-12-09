@@ -50,7 +50,7 @@ Attach a screenshot or short motion clip when useful, and name the view, theme, 
 Apply behavior and rendering checks when the review covers those changes or claims. A prose-only review needs source, editorial, and link checks, not an external viewer.
 
 - Follow the interaction beyond the resting screenshot: hover, keyboard use, focus, selection, open and close, resize, and relevant theme changes.
-- Confirm that the observed state is real; synthetic events or a computed value alone may not establish the rendered behavior. Check empty and already-open states too, and use the [rendered-state guidance](../../ux-theming/SKILL.md#testing-rendered-interaction-states) and [fixture validation](../../component-fixtures/SKILL.md#validating-fixtures) to keep that evidence honest.
+- Confirm that the observed state is real; synthetic events or a computed value alone may not establish the rendered behavior. Check empty and already-open states too, and use the [rendered-state guidance](../../ux-theming/SKILL.md#testing-rendered-interaction-states) to keep that evidence honest.
 - Check the owning component and neighboring consumers before recommending a shared change.
 - Check the relevant themes, density, window types, and user preferences; equivalent uses should receive the same fix unless the difference is intentional.
 - For motion, compare enabled and reduced-motion behavior, repeated input, interruption, and cleanup. The task should remain understandable without movement.

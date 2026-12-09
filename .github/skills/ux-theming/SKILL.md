@@ -215,7 +215,7 @@ Test runtime theme changes and custom color overrides, including transitions whe
 - Exercise both forced-focus and natural-focus fixture modes. Wait for a focus-triggered hover only when focus was actually requested. Check readiness, idle, and remount so an async tooltip is not captured accidentally or awaited forever.
 - In missing-token tests, distinguish local removal from inherited values. If an ancestor supplies the property, use a scoped guaranteed-invalid value such as a self-reference to exercise `var()` fallback without changing global theme state. Verify computed behavior rather than accepting a reviewer's suggested CSS keyword untested. A fallback does not repair a defined value with the wrong CSS type.
 - Hit-test the intended action region, allowing the hit element to be the control or one of its descendants, then activate it and assert the behavior or ARIA change. Exact root equality is brittle; CSS styling alone does not prove that labels, chevrons, or edge padding remain clickable.
-- Follow the [fixture contract checks](../component-fixtures/SKILL.md#validating-fixtures) for readiness, idle, and remount. Keep production behavior tests at the owning production API.
+- Keep production behavior tests at the owning production API.
 
 ## 7. Use semantic theme values
 

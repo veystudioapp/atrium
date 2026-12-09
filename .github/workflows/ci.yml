@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A force-push or a second push to a PR makes the earlier run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: hygiene & lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The whole history, so that `--changed-since` below can diff against the base of a pull
+      # request or the commit a push started from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      # Upstream code that this fork has not touched does not always pass hygiene and oxlint
+      # (it was checked by a different set of rules at the time), so only the files a change
+      # touches are checked. A push that starts a branch has no commit to diff against and
+      # checks everything.
+      - name: Hygiene & oxlint
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            pnpm exec npm-run-all2 -lp --continue-on-error "hygiene --changed-since $BASE" "oxlint --changed-since $BASE"
+          else
+            pnpm exec npm-run-all2 -lp --continue-on-error hygiene oxlint
+          fi
+
+      - name: Type check /build/ scripts
+        run: pnpm run typecheck
+        working-directory: build
+
+  compile:
+    name: compile & layers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      # `compile` type-checks `src/` (and the Monaco editor API) while it transpiles, and compiles
+      # the built-in extensions, so there is no separate `typecheck-client` step. Not an installer:
+      # packaging is a release concern and needs signing material this workflow does not have.
+      - name: Compile
+        run: pnpm exec npm-run-all2 -lp compile valid-layers-check

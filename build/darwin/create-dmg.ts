@@ -160,9 +160,11 @@ async function main(buildDir?: string, outDir?: string): Promise<void> {
 	const appPath = path.join(appRoot, appName);
 	const dmgName = `VSCode-darwin-${arch}`;
 	const artifactPath = path.join(outDir, `${dmgName}.dmg`);
-	const backgroundPath = path.join(import.meta.dirname, `dmg-background-${quality}.tiff`);
+	// Builds without a Microsoft quality (this fork's releases) use the stable background.
+	const backgroundQuality = quality === 'insider' || quality === 'exploration' ? quality : 'stable';
+	const backgroundPath = path.join(import.meta.dirname, `dmg-background-${backgroundQuality}.tiff`);
 	const diskIconPath = path.join(root, 'resources', 'darwin', 'code.icns');
-	let title = 'Code OSS';
+	let title = product.nameLong;
 	switch (quality) {
 		case 'stable':
 			title = 'VS Code';

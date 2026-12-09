@@ -39,5 +39,4 @@ Use author, update, review, or audit when guidance itself is in scope. A prose e
 
 ## Related skills
 
-- [component-fixtures](../component-fixtures/SKILL.md) for live examples of real components.
 - [accessibility](../accessibility/SKILL.md) for the subject's accessibility obligations.

@@ -96,7 +96,7 @@ Follow the existing owners in [authoring conventions](authoring-conventions.md).
 
 Preserve useful demonstrations or replace them with equally effective explanations. Captions describe the design relationship, independently of sample labels or preview controls.
 
-When adding an interactive example, reuse real components through the [component-fixtures workflow](../../component-fixtures/SKILL.md). Resolve specimen values from declared owners; label illustrative geometry as illustrative.
+When adding an interactive example, reuse real components. Resolve specimen values from declared owners; label illustrative geometry as illustrative.
 
 Consult the [accessibility skill](../../accessibility/SKILL.md) for the subject's relevant obligations and the documentation itself. Include meaningful text equivalents, semantic structure, and applicable keyboard, focus, contrast, reflow, and motion alternatives.
 
