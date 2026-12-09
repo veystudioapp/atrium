@@ -21,8 +21,8 @@ import { IAgentHostChatOwnershipService } from './agentHostChatOwnershipService.
 import type { IAgentHostGitHubService } from './agentHostGitHubService.js';
 import type { IAgentHostPeerChatPersistenceService } from './agentHostPeerChatStore.js';
 import { AgentHostStateManager } from './agentHostStateManager.js';
-import { AgentHostUtilityModelUnavailableError, type IAgentHostUtilityModelContext, type IAgentHostUtilityModelService } from './agentHostUtilityModelService.js';
-import { type ICopilotUtilityChatMessage } from './shared/copilotUtilityModelService.js';
+import { AgentHostUtilityModelUnavailableError, type IAgentHostUtilityModelContext, type IAgentHostUtilityModelService, type IUtilityChatMessage } from './agentHostUtilityModelService.js';
+
 import { AGENT_HOST_TITLE_SOURCE_AGENT, AGENT_HOST_TITLE_SOURCE_AUTO, AGENT_HOST_TITLE_SOURCE_USER, SESSION_CUSTOM_TITLE_KEY, SESSION_CUSTOM_TITLE_SOURCE_KEY, customChatTitleMetadataKey, customChatTitleSourceMetadataKey } from './shared/persistSessionMetadata.js';
 
 const MAX_TITLE_LENGTH = 200;
@@ -767,7 +767,6 @@ export class AgentHostSessionTitleController extends Disposable implements IAgen
 			const rawTitle = await utilityModelService.chatCompletion(prompt.modelContext, {
 				messages: this._buildTitlePrompt(titlePromptContent, prompt),
 				maxTokens: MAX_TITLE_TOKENS,
-				telemetry: { source: 'title' },
 			}, {
 				cancellationToken: token,
 			});
@@ -903,7 +902,7 @@ export class AgentHostSessionTitleController extends Disposable implements IAgen
 		].join('\n');
 	}
 
-	private _buildTitlePrompt(promptContent: string, prompt: ITitlePromptContext): ICopilotUtilityChatMessage[] {
+	private _buildTitlePrompt(promptContent: string, prompt: ITitlePromptContext): IUtilityChatMessage[] {
 		const request = prompt.isConversation
 			? `Please write a brief title for the following conversation:\n\n${promptContent}`
 			: `Please write a brief title for the following request:\n\n${promptContent}`;

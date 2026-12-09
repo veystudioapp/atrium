@@ -147,7 +147,6 @@ import { AgentHostChangesetCoordinator } from './agentHostChangesetCoordinator.j
 import { IAgentHostCompletions } from './agentHostCompletions.js';
 import { AgentHostSkillCompletionProvider } from './agentHostSkillCompletionProvider.js';
 import { SessionServerToolName } from '../common/serverToolNames.js';
-import { ICopilotApiService } from './shared/copilotApiService.js';
 import { INetworkDiagnosticsService } from './networkDiagnosticsService.js';
 import { toAgentClientUri } from '../common/agentClientUri.js';
 import { AgentHostClientType } from '../common/agentHostClientInfo.js';
@@ -863,7 +862,6 @@ function processRootReplacement(current: readonly string[] | undefined, resolved
 
 export interface IAgentServiceOptions {
 	readonly rootConfigResource?: URI;
-	readonly copilotApiService?: ICopilotApiService;
 	readonly providerConfigurations?: readonly IAgentCustomizationSettingsRegistration[];
 	readonly hostLaunchKind?: AgentHostLaunchKind;
 	readonly storageResource?: URI;
@@ -2306,11 +2304,6 @@ export class AgentService extends Disposable implements IAgentService {
 				config: this._configurationService.getSessionConfigValues(params.session),
 				prompt: params.prompt,
 				...(params.credentials ? { credentialSource: params.credentials } : {}),
-				githubToken: this._authService.getAuthToken({
-					session: params.chat,
-					resource: this._gitHubEndpointService.getCopilotResource().resource,
-					scopes: this._gitHubEndpointService.getCopilotResource().scopes_supported,
-				}),
 				onProgress: activity => {
 					reportedActivity = true;
 					this._stateManager.dispatchServerAction(params.chat, { type: ActionType.ChatActivityChanged, activity });
@@ -7365,11 +7358,6 @@ export class AgentService extends Disposable implements IAgentService {
 			config: this._configurationService.getSessionConfigValues(sessionChannel),
 			prompt,
 			...(credentials ? { credentialSource: credentials } : {}),
-			githubToken: this._authService.getAuthToken({
-				session: sessionChannel,
-				resource: this._gitHubEndpointService.getCopilotResource().resource,
-				scopes: this._gitHubEndpointService.getCopilotResource().scopes_supported,
-			}, credentials),
 		});
 	}
 
@@ -14275,11 +14263,6 @@ export class AgentService extends Disposable implements IAgentService {
 			prompt,
 			ownerSession: session,
 			...(credentials ? { credentialSource: credentials } : {}),
-			githubToken: this._authService.getAuthToken({
-				session: session.toString(),
-				resource: this._gitHubEndpointService.getCopilotResource().resource,
-				scopes: this._gitHubEndpointService.getCopilotResource().scopes_supported,
-			}, credentials),
 		});
 		const record: ISessionAdditionalWorktree = {
 			handle: detached.handle,

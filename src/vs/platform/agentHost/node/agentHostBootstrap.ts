@@ -32,9 +32,7 @@ import { createAgentServiceFoundation } from './agentServiceFoundation.js';
 import { registerAgentHostCoreServices, registerAgentHostHostServices } from './agentHostServices.js';
 import { StrictServiceCollection } from '../../instantiation/common/strictServiceCollection.js';
 import { IAgentSdkDownloader, type IAgentSdkDownloadProgress } from './agentSdkDownloader.js';
-import { IByokLmBridgeRegistry, NullByokLmBridgeRegistry } from './byokLmBridgeRegistry.js';
 import { AgentHostClientCommandsRegistry, IAgentHostClientCommandsRegistry } from './agentHostClientCommandsRegistry.js';
-import { registerPendingEditContentProvider } from './copilot/pendingEditContentStore.js';
 import { SessionDataService } from './sessionDataService.js';
 import { CompatibleAgentHostDatabase } from './compatibleAgentHostDatabase.js';
 import { IAgentCustomizationSettingsRegistration } from '../common/agentCustomizationSettings.js';
@@ -58,15 +56,8 @@ export interface ICreateAgentHostRuntimeOptions {
 	readonly transientProxyConfiguration: boolean;
 	readonly hostLaunchKind: AgentHostLaunchKind;
 	readonly providerConfigurations: readonly IAgentCustomizationSettingsRegistration[];
-	/**
-	 * The utility-process host has a renderer bridge; standalone hosts use the
-	 * unavailable variant but still register the same complete service graph.
-	 */
-	readonly byok: { readonly kind: 'renderer'; readonly bridgeRegistry: IByokLmBridgeRegistry } | { readonly kind: 'unavailable' };
 	/** Windows whose commands extension processes may run; only the utility-process host has one. Omitted means unavailable. */
 	readonly clientCommandsRegistry?: IAgentHostClientCommandsRegistry;
-	/** Only the local utility-process host supports on-device models; omitted means unavailable. */
-	readonly localModel?: { readonly kind: 'localUtilityProcess' } | { readonly kind: 'unavailable' };
 	/** Called as startup reaches each phase, so a crash can be attributed to the phase it interrupted. */
 	readonly onStartupPhase?: (phase: AgentHostStartupPhase) => void;
 }
@@ -122,7 +113,6 @@ export async function createAgentHostRuntime(options: ICreateAgentHostRuntimeOpt
 	try {
 		const fileService = infrastructure.add(new FileService(logService));
 		infrastructure.add(fileService.registerProvider(Schemas.file, infrastructure.add(new DiskFileSystemProvider(logService))));
-		infrastructure.add(registerPendingEditContentProvider(fileService));
 		const orchestratorDatabase = infrastructure.add(new CompatibleAgentHostDatabase(
 			joinPath(environmentService.appSettingsHome, 'globalStorage', 'agent-host.db').fsPath,
 		));
@@ -175,8 +165,6 @@ export async function createAgentHostRuntime(options: ICreateAgentHostRuntimeOpt
 		startup.mark('telemetry', { since: 'configuration' });
 		options.onStartupPhase?.('services');
 		services.set(ITelemetryService, telemetryService);
-		const byokBridgeRegistry = options.byok.kind === 'renderer' ? options.byok.bridgeRegistry : new NullByokLmBridgeRegistry();
-		services.set(IByokLmBridgeRegistry, byokBridgeRegistry);
 		services.set(IAgentHostClientCommandsRegistry, options.clientCommandsRegistry ?? new AgentHostClientCommandsRegistry(false));
 		registerAgentHostCoreServices(services, {
 			storageResource: agentServiceOptions.storageResource,
@@ -190,8 +178,6 @@ export async function createAgentHostRuntime(options: ICreateAgentHostRuntimeOpt
 		registerAgentHostHostServices(services, {
 			userDataPath: URI.file(environmentService.userDataPath),
 			fetchFn,
-			byok: options.byok,
-			localModel: options.localModel,
 		});
 		instantiationService = new InstantiationService(services, /*strict*/ true);
 		const gitHubService = instantiationService.invokeFunction(accessor => accessor.get(IAgentHostGitHubService));

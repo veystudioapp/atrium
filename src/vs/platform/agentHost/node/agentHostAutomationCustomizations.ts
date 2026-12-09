@@ -9,17 +9,38 @@ import { extUriBiasedIgnorePathCase, joinPath } from '../../../base/common/resou
 import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
-import { parsePlugin } from '../../agentPlugins/common/pluginParsers.js';
+import { parsePlugin, type IParsedPlugin } from '../../agentPlugins/common/pluginParsers.js';
 import { IFileService } from '../../files/common/files.js';
 import { ILogService } from '../../log/common/log.js';
 import { toAgentClientUri } from '../common/agentClientUri.js';
 import { SYNCED_CUSTOMIZATION_SCHEME } from '../common/agentHostCustomizationUri.js';
 import { AUTOMATION_ACTIVE_CLIENT_ID, toAgentHostFileUri } from '../common/agentPluginManager.js';
 import type { AutomationEntry, AutomationSessionTemplate } from '../common/state/protocol/channels-automation/state.js';
+import type { ChildCustomization } from '../common/state/protocol/state.js';
 import { CustomizationLoadStatus, CustomizationType, type AgentSelection, type ClientPluginCustomization, type PluginCustomization, type SessionActiveClient } from '../common/state/sessionState.js';
-import { toChildCustomizations } from './copilot/copilotPluginConverters.js';
 import { restoreSyncedCustomizationExecutables } from './agentPluginManager.js';
 
+/**
+ * Flattens the agents, skills, instructions, prompts, hooks and MCP servers of
+ * parsed plugins into child customizations, dropping duplicate ids.
+ */
+function toChildCustomizations(plugins: readonly IParsedPlugin[]): ChildCustomization[] {
+	const byId = new Map<string, ChildCustomization>();
+	const add = (c: ChildCustomization) => {
+		if (!byId.has(c.id)) {
+			byId.set(c.id, c);
+		}
+	};
+	for (const plugin of plugins) {
+		for (const a of plugin.agents) { add(a.customization); }
+		for (const s of plugin.skills) { add(s.customization); }
+		for (const r of plugin.instructions) { add(r.customization); }
+		for (const prompt of plugin.prompts ?? []) { add(prompt); }
+		for (const h of plugin.hooks) { add(h.customization); }
+		for (const m of plugin.mcpServers) { add(m.customization); }
+	}
+	return [...byId.values()];
+}
 
 /** Captures automation plugins as host paths, independently of connected clients and the plugin cache. */
 export class AgentHostAutomationCustomizations {

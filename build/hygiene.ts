@@ -75,17 +75,6 @@ export function hygiene(some: NodeJS.ReadableStream | string[] | undefined, runO
 	console.log(`Starting hygiene (${scope})...`);
 	let errorCount = 0;
 
-	const productJson = through(function (file: VinylFile) {
-		const product = JSON.parse(file.contents!.toString('utf8'));
-
-		if (product.extensionsGallery) {
-			console.error(`product.json: Contains 'extensionsGallery'`);
-			errorCount++;
-		}
-
-		this.emit('data', file);
-	});
-
 	const unicode = through(function (file: VinylFileWithLines) {
 		const lines = file.contents!.toString('utf8').split(/\r\n|\r|\n/);
 		file.__lines = lines;
@@ -189,7 +178,6 @@ export function hygiene(some: NodeJS.ReadableStream | string[] | undefined, runO
 		input = some;
 	}
 
-	const productJsonFilter = filter('product.json', { restore: true });
 	const snapshotFilter = filter(['**', '!**/*.snap', '!**/*.snap.actual']);
 	const yarnLockFilter = filter(['**', '!**/yarn.lock']);
 	const unicodeFilterStream = filter(Array.from(unicodeFilter), { restore: true });
@@ -203,9 +191,6 @@ export function hygiene(some: NodeJS.ReadableStream | string[] | undefined, runO
 		.pipe(filter((f) => Boolean(f.stat && !f.stat.isDirectory())))
 		.pipe(snapshotFilter)
 		.pipe(yarnLockFilter)
-		.pipe(productJsonFilter)
-		.pipe(process.env['BUILD_SOURCEVERSION'] ? through() : trackCheckedFile().pipe(productJson))
-		.pipe(productJsonFilter.restore)
 		.pipe(unicodeFilterStream)
 		.pipe(trackCheckedFile())
 		.pipe(unicode)

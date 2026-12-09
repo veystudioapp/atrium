@@ -7,7 +7,7 @@ import { ILogService } from '../../../log/common/log.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { createDecorator } from '../../../instantiation/common/instantiation.js';
 import { AGENT_BRANCH_PREFIX } from '../../common/worktreePaths.js';
-import { ICopilotUtilityModelService, type ICopilotUtilityChatMessage } from './copilotUtilityModelService.js';
+import { IAgentHostUtilityModelService, type IUtilityChatMessage } from '../agentHostUtilityModelService.js';
 
 const AGENT_BRANCH_SESSION_ID_SUFFIX_LENGTH = 8;
 const MAX_BRANCH_NAME_HINT_LENGTH = 48;
@@ -16,10 +16,7 @@ const MAX_BRANCH_NAME_CANDIDATES = 100;
 
 export interface IAgentBranchNameGeneratorRequest {
 	readonly sessionId: string;
-	/** Agent session the branch is for, used only to attribute the utility model call in telemetry. */
-	readonly agentSessionId?: string;
 	readonly message?: string;
-	readonly githubToken?: string;
 	readonly cancellationToken?: CancellationToken;
 	/**
 	 * Optional prefix prepended before the built-in {@link AGENT_BRANCH_PREFIX}
@@ -46,7 +43,7 @@ export class AgentBranchNameGenerator implements IAgentBranchNameGenerator {
 	declare readonly _serviceBrand: undefined;
 
 	constructor(
-		@ICopilotUtilityModelService private readonly _copilotUtilityModelService: ICopilotUtilityModelService,
+		@IAgentHostUtilityModelService private readonly _utilityModelService: IAgentHostUtilityModelService,
 		@ILogService private readonly _logService: ILogService,
 	) { }
 
@@ -57,15 +54,14 @@ export class AgentBranchNameGenerator implements IAgentBranchNameGenerator {
 
 	private async _generateBranchNameHint(request: IAgentBranchNameGeneratorRequest): Promise<string | undefined> {
 		const message = request.message?.trim();
-		if (!message || !request.githubToken) {
+		if (!message) {
 			return undefined;
 		}
 
 		try {
-			const rawBranchName = await this._copilotUtilityModelService.chatCompletion(request.githubToken, {
+			const rawBranchName = await this._utilityModelService.chatCompletion(undefined, {
 				messages: this._buildBranchNamePrompt(message),
-				telemetry: { source: 'git-branch', agentSessionId: request.agentSessionId },
-			}, request.cancellationToken);
+			}, { cancellationToken: request.cancellationToken });
 
 			if (request.cancellationToken?.isCancellationRequested) {
 				return undefined;
@@ -92,7 +88,7 @@ export class AgentBranchNameGenerator implements IAgentBranchNameGenerator {
 		}
 	}
 
-	private _buildBranchNamePrompt(userRequest: string): ICopilotUtilityChatMessage[] {
+	private _buildBranchNamePrompt(userRequest: string): IUtilityChatMessage[] {
 		return [
 			{
 				role: 'system',

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Standalone agent host server with WebSocket protocol transport.
-// Start with: node out/vs/platform/agentHost/node/agentHostServerMain.js [--port <port>] [--host <host>] [--connection-token <token>] [--connection-token-file <path>] [--without-connection-token] [--enable-mock-agent] [--claude-sdk-root <path>] [--codex-sdk-root <path>] [--shutdown-timeout <ms>] [--quiet] [--log <level>]
+// Start with: node out/vs/platform/agentHost/node/agentHostServerMain.js [--port <port>] [--host <host>] [--connection-token <token>] [--connection-token-file <path>] [--without-connection-token] [--claude-sdk-root <path>] [--codex-sdk-root <path>] [--shutdown-timeout <ms>] [--quiet] [--log <level>]
 
 import { fileURLToPath } from 'url';
 
@@ -40,7 +40,6 @@ import { IAgentHostCompletions } from './agentHostCompletions.js';
 import { IAgentHostCustomizationEnablementService } from './agentHostCustomizationEnablementService.js';
 import { IAgentHostStateManager } from './agentHostStateManager.js';
 import { BANG_COMMAND_PREFIX } from './agentHostBangCommand.js';
-import { CopilotAgent } from './copilot/copilotAgent.js';
 import { ClaudeAgent } from './claude/claudeAgent.js';
 import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
 import { CodexAgent } from './codex/codexAgent.js';
@@ -74,7 +73,6 @@ const connectionTokenRegex = /^[0-9A-Za-z_-]+$/;
 interface IServerOptions {
 	readonly port: number;
 	readonly host: string | undefined;
-	readonly enableMockAgent: boolean;
 	/**
 	 * Absolute path to the **SDK root directory** that contains
 	 * `node_modules/@anthropic-ai/claude-agent-sdk`. Acts as the dev override
@@ -104,7 +102,6 @@ async function parseServerOptions(): Promise<IServerOptions> {
 	const port = portIdx >= 0 ? parseInt(argv[portIdx + 1], 10) : envPort;
 	const hostIdx = argv.indexOf('--host');
 	const host = hostIdx >= 0 ? argv[hostIdx + 1] : undefined;
-	const enableMockAgent = argv.includes('--enable-mock-agent');
 	// `--claude-sdk-root` and `--codex-sdk-root` are dev overrides — they
 	// short-circuit the on-demand download from `product.agentSdks`. They must
 	// point at an SDK ROOT DIRECTORY (the parent of `node_modules/`), not the
@@ -164,7 +161,7 @@ async function parseServerOptions(): Promise<IServerOptions> {
 		connectionToken = generateUuid();
 	}
 
-	return { port, host, enableMockAgent, claudeSdkRoot, codexSdkRoot, shutdownTimeoutMs, quiet, connectionToken };
+	return { port, host, claudeSdkRoot, codexSdkRoot, shutdownTimeoutMs, quiet, connectionToken };
 }
 
 // ---- Main -------------------------------------------------------------------
@@ -217,7 +214,6 @@ async function main(): Promise<void> {
 		transientProxyConfiguration: false,
 		hostLaunchKind: AgentHostLaunchKind.VSCodeCLI,
 		providerConfigurations: [createCodexProviderConfiguration(environmentService.userHome, process.env[AgentHostCodexAgentCodexHomeEnvVar])],
-		byok: { kind: 'unavailable' },
 	});
 	disposables.add(runtime);
 	const { agentService, instantiationService } = runtime;
@@ -249,8 +245,6 @@ async function main(): Promise<void> {
 	let sdkDownloadProgress: Event<IAgentSdkDownloadProgress> | undefined;
 	if (!options.quiet) {
 		sdkDownloadProgress = runtime.sdkDownloadProgress;
-		providerService.registerProvider(instantiationService.createInstance(CopilotAgent));
-		log('CopilotAgent registered');
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the renderer-side starters; the remote
@@ -302,15 +296,6 @@ async function main(): Promise<void> {
 			p.phase === 'completed' || p.phase === 'failed',
 			p.explicitlyRequested,
 		)));
-	}
-
-	if (options.enableMockAgent) {
-		// Dynamic import so the mock agent is only loaded when requested
-		import('./mock/mockAgent.js').then(({ ScriptedMockAgent }) => {
-			providerService.registerProvider(new ScriptedMockAgent());
-		}).catch(err => {
-			logService.error('[AgentHostServer] Failed to load mock agent', err);
-		});
 	}
 
 	// Keep every provider's model catalog fresh. Provider-owned refresh

@@ -9,7 +9,6 @@ import { LogLevel, type ILogService } from '../../../log/common/log.js';
 import type { AgentSignal } from '../../common/agent.js';
 import { ActionType } from '../../common/state/sessionActions.js';
 import { createErrorResponsePart, ResponsePartKind, ToolResultContentType, type ToolResultContent, type ToolResultFileEditContent, type ToolResultTerminalContent } from '../../common/state/sessionState.js';
-import { extractForwardedErrorInfo } from '../shared/proxyChatError.js';
 import { buildTopLevelSubagentReadyAction, emitInnerAssistantSignals, mapSubagentSystemMessage, SUBAGENT_SPAWNING_TOOL_NAMES, tagWithParent } from './claudeSubagentSignals.js';
 import type { SubagentRegistry } from './claudeSubagentRegistry.js';
 import { stripClientToolNamePrefix, hasClientToolNamePrefix } from './clientTools/claudeClientToolMcpServer.js';
@@ -557,12 +556,6 @@ function mapResult(
 		// Anthropic counts cache reads and writes apart from `input_tokens`; the turn's totals count every prompt token as
 		// input, with those read from the cache as its cached share, as other providers report them
 		const promptTokens = message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0);
-		// Per-turn credits are deliberately NOT derived from
-		// `total_cost_usd`: that is the SDK's Anthropic-list-price USD
-		// estimate, not what CAPI actually bills. Real Copilot credits come
-		// from CAPI's `copilot_usage.total_nano_aiu`, which the proxy
-		// captures and `ClaudeAgentSession` attaches to this action as
-		// `_meta.copilotUsage.totalNanoAiu` (the key the workbench reads).
 		signals.push({
 			kind: 'action',
 			resource: session,
@@ -595,12 +588,8 @@ function mapResult(
 		});
 	}
 
-	// Surface execution errors (e.g. an upstream CAPI failure relayed by the
-	// proxy) as a ChatError so the turn renders an error instead of
-	// completing empty. Mirrors the Copilot Chat extension's
-	// `handleResultMessage`. The proxy embeds a `VSCODE_PROXY_ERROR` marker in
-	// the error text, which we decode into `_meta` for rich, localized
-	// messaging (rate limit, quota + upgrade affordance, etc.).
+	// Surface execution errors (e.g. an upstream Anthropic API failure) as a
+	// ChatError so the turn renders an error instead of completing empty.
 	const errorText = getResultErrorText(message);
 	if (errorText !== undefined) {
 		signals.push({
@@ -612,7 +601,7 @@ function mapResult(
 				duration: typeof turnDuration === 'number' && Number.isFinite(turnDuration) ? Math.max(0, turnDuration) : 0,
 				part: createErrorResponsePart({
 					errorType: message.subtype,
-					...extractForwardedErrorInfo(errorText),
+					message: errorText,
 				}),
 			},
 		});
@@ -634,8 +623,7 @@ function mapResult(
 
 /**
  * Extracts the error text from an SDK result message for the error subtypes
- * the proxy can relay. Mirrors the Copilot Chat extension's
- * `getResultErrorText`.
+ * that carry one.
  */
 function getResultErrorText(message: Extract<SDKMessage, { type: 'result' }>): string | undefined {
 	if (message.subtype === 'success') {

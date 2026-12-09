@@ -21,7 +21,7 @@ interface ICodexSessionModelMeta {
  * Reads a canonical Codex provider model from session metadata.
  *
  * Legacy model ids do not identify their provider, so they deliberately fail
- * closed rather than being interpreted as Copilot models by the legacy parser.
+ * closed rather than being assigned a provider by the legacy parser.
  */
 export function readCodexSessionModel(source: IHasCodexSessionModelMeta | undefined): ModelSelection | undefined {
 	const value = source?._meta?.[CODEX_SESSION_MODEL_META_KEY];

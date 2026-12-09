@@ -227,8 +227,7 @@ export function codexMcpToolsChanged(previous: ICodexMcpServerEntry | undefined,
 // `~/.codex/config.toml` (verified against the real app-server). We inject the
 // workbench's configured MCP servers (the root `mcpServers` config, keyed by
 // server name) via `config.mcp_servers` so codex launches them for that
-// thread — the same set Copilot passes to its SDK via
-// `toSdkMcpServersFromConfigMap`. Feeding them per-thread (rather than as
+// thread. Feeding them per-thread (rather than as
 // process-global `-c` spawn overrides) means each new session picks up the
 // current config without restarting the shared app-server.
 //
@@ -252,8 +251,7 @@ export interface ICodexMcpServerConfigJson {
 /**
  * Narrows an untrusted root-config value to a supported
  * {@link IMcpServerConfiguration}: a `stdio` server with a string `command`,
- * or an `http` server with a string `url`. Mirrors Copilot's
- * `isSupportedMcpServerConfiguration` so a malformed entry can't surface as a
+ * or an `http` server with a string `url`, so a malformed entry can't surface as a
  * `command`/`url: undefined` server.
  */
 export function isSupportedMcpServerConfiguration(value: unknown): value is IMcpServerConfiguration {
@@ -354,7 +352,7 @@ export function codexMcpServersFromConfig(servers: Record<string, unknown> | und
 // codex won't expose an OAuth-gated http MCP server's tools until it is
 // authenticated (it reports a `failed` startup with a "not logged in" error).
 // Rather than drive codex's own `mcpServer/oauth/login` browser flow, we reuse
-// the *same* mechanism the Copilot agent uses: report the server as
+// the workbench's MCP authentication flow: report the server as
 // `McpServerStatus.AuthRequired` so the workbench acquires an OAuth bearer
 // token (VS Code dynamic client registration), then inject that token into the
 // server's per-thread `http_headers.Authorization`. Verified against the real
@@ -363,9 +361,8 @@ export function codexMcpServersFromConfig(servers: Record<string, unknown> | und
 
 /**
  * Canonicalizes an MCP server URL for matching a workbench-acquired token
- * (keyed by the OAuth `resource`) against a configured server. Mirrors the
- * Copilot agent's normalization: strips the fragment and any trailing slashes
- * from the path. Returns `undefined` for a non-URL value (e.g. a stdio server).
+ * (keyed by the OAuth `resource`) against a configured server. Strips the
+ * fragment and any trailing slashes from the path. Returns `undefined` for a non-URL value (e.g. a stdio server).
  */
 export function normalizeCodexMcpResourceUrl(value: string): string | undefined {
 	if (!URL.canParse(value)) {

@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { AccountInfo } from '@anthropic-ai/claude-agent-sdk';
 import { execFile } from 'child_process';
 import { promises as fs } from 'fs';
 import { homedir } from 'os';
@@ -172,4 +173,39 @@ async function askClaudeAccountStatus(configDir: string): Promise<IClaudeAccount
 			}
 		});
 	});
+}
+
+/**
+ * Whether the SDK's own account report describes a Claude setup that can serve
+ * requests on the user's own credentials — the rule that gates the model
+ * catalog. Only the SDK can answer
+ * honestly: a `claude login` credential lives in the macOS keychain, invisible
+ * to `process.env` and `~/.claude/settings.json` alike.
+ *
+ * The two branches must NOT be collapsed. `apiProvider` reports `'firstParty'`
+ * even for an empty home directory, so it is a presence signal for nobody — it
+ * is consulted only to spot a *third-party* backend (Bedrock, Vertex, a
+ * gateway), whose credential fields the SDK documents as absent because auth is
+ * external. Requiring a credential field there would lock every one of them out.
+ *
+ * Says *configured*, not *working*: verifying would cost a billable request per
+ * check, and the failure being fixed here is genuinely set-up users locked out.
+ */
+export function isClaudeAccountSetUp(account: AccountInfo | undefined): boolean {
+	if (!account) {
+		return false;
+	}
+	if (account.apiProvider !== undefined && account.apiProvider !== 'firstParty') {
+		return true;
+	}
+	// A claude.ai login (`claude auth login --claudeai`) reports the account it
+	// signed in to — its email, organization and subscription — and neither
+	// `tokenSource` nor `apiKeySource`, so the account itself is the signal.
+	if (account.email !== undefined || account.subscriptionType !== undefined) {
+		return true;
+	}
+	// `tokenSource` spells "no credential" as `'none'` rather than absence;
+	// `apiKeySource` has only ever been observed absent in that case.
+	return (account.tokenSource !== undefined && account.tokenSource !== 'none')
+		|| account.apiKeySource !== undefined;
 }

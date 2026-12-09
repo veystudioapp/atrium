@@ -9,7 +9,7 @@ import type { GetAccountResponse } from './protocol/generated/v2/GetAccountRespo
 import type { RateLimitWindow } from './protocol/generated/v2/RateLimitWindow.js';
 
 export interface ICodexAccountState {
-	readonly usageSource: 'openai' | 'copilot';
+	readonly usageSource: 'openai';
 	readonly status: 'unknown' | 'signedIn' | 'signedOut' | 'unavailable' | 'error';
 	readonly authType?: 'chatgpt' | 'apiKey' | 'other';
 	readonly email?: string;

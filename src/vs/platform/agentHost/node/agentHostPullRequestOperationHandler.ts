@@ -15,7 +15,6 @@ import { PullRequestSummary } from '../../github/common/core/pullRequests.js';
 import { PullRequestMergeMethod } from '../../github/common/githubPullRequestService.js';
 import { GitHubRequestTimeoutError } from '../../github/common/githubTypes.js';
 import { ILogService } from '../../log/common/log.js';
-import { AgentSession } from '../common/agent.js';
 import { AgentHostCreatePullRequestOperationId, type IChangesetOperationHandler } from '../common/agentHostChangesetOperationService.js';
 import { buildConversationContext } from '../common/agentHostConversationContext.js';
 import { captureCredentialSource, type IAgentHostCredentialSource } from '../common/agentHostCredentials.js';
@@ -38,10 +37,10 @@ import { parseGitHubOwnerRepoFromUrl } from './agentHostGitService.js';
 import { findPullRequestByHeadBranch } from './agentHostPullRequestAssociationResolver.js';
 import { IAgentHostPullRequestAutopilotService, type IPullRequestAutopilotResult } from './agentHostPullRequestAutopilot.js';
 import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateManager.js';
-import { AgentHostUtilityModelUnavailableError, AgentHostUtilityModelUnavailableReason, IAgentHostUtilityModelService, type IAgentHostUtilityModelContext } from './agentHostUtilityModelService.js';
+import { AgentHostUtilityModelUnavailableError, AgentHostUtilityModelUnavailableReason, IAgentHostUtilityModelService, type IAgentHostUtilityModelContext, type IUtilityChatMessage } from './agentHostUtilityModelService.js';
 import { getAgentMergeConfiguration, isAgentMergeEnabled } from './agentMergeConfiguration.js';
 import { IAgentBranchNameGenerator } from './shared/agentBranchNameGenerator.js';
-import { type ICopilotUtilityChatMessage } from './shared/copilotUtilityModelService.js';
+
 
 /**
  * Soft upper bound, in characters, for the conversation context fed to the
@@ -387,7 +386,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 		this._validateAgentMergeAvailable(options);
 		this._validateAutopilotAvailable(options);
 		const context = await this._resolveContext(params, token, submitted?.expectedContext, source);
-		const { sessionUri, sourceUri, ownerUri, sessionState, conversationState, conversationChat, workingDirectory, gitHubState, defaultHeadOwner, recordedBaseBranch, baseBranchName, diffBaseBranch, authToken } = context;
+		const { sessionUri, sourceUri, ownerUri, sessionState, conversationState, conversationChat, workingDirectory, gitHubState, defaultHeadOwner, recordedBaseBranch, baseBranchName, diffBaseBranch } = context;
 		let { gitState, branchName } = context;
 		if (submitted?.autoMergeMethod) {
 			const capabilities = await this._getRepositoryMergeSettings(client, gitHubState.owner, gitHubState.repo, token);
@@ -412,9 +411,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 			try {
 				const generatedBranchName = await this._branchNameGenerator.generateBranchName({
 					sessionId: URI.parse(sessionUri).path.split('/').filter(Boolean).pop() ?? sessionUri,
-					agentSessionId: AgentSession.id(sessionUri),
 					message: conversationState.turns.find(turn => turn.message.text.trim())?.message.text,
-					githubToken: authToken,
 					cancellationToken: token,
 					branchPrefix: typeof branchPrefix === 'string' ? branchPrefix : undefined,
 					branchNameCollides: candidate => this._gitService.branchExists(workingDirectory, candidate).catch(() => true),
@@ -767,7 +764,6 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 		try {
 			raw = await this._utilityModelService.chatCompletion(modelContext, {
 				messages: this._buildTitleAndDescriptionPrompt(branchName, base, conversation, changeSummary),
-				telemetry: { source: 'githubPullRequestTitleAndDescriptionGenerator' },
 			}, { cancellationToken: token });
 		} catch (err) {
 			if (err instanceof AgentHostUtilityModelUnavailableError) {
@@ -785,14 +781,8 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 
 	private _utilityModelUnavailableMessage(reason: AgentHostUtilityModelUnavailableReason): string {
 		switch (reason) {
-			case AgentHostUtilityModelUnavailableReason.CopilotSignInRequired:
-				return localize('agentHost.changeset.pr.generationAuthRequired', "Sign in to Copilot to generate a pull request title and description, or enter them manually.");
-			case AgentHostUtilityModelUnavailableReason.CopilotUtilityModelUnavailable:
-				return localize('agentHost.changeset.pr.generationCopilotUtilityModelUnavailable', "Your Copilot account has no model to generate a pull request title and description. Enter them manually.");
-			case AgentHostUtilityModelUnavailableReason.NotConfigured:
-				return localize('agentHost.changeset.pr.generationUtilityModelNotConfigured', "No utility model is configured for the selected BYOK model. Configure {0} or {1} to generate a pull request title and description, or enter them manually.", 'chat.utilitySmallModel', 'chat.byokUtilityModelDefault');
-			case AgentHostUtilityModelUnavailableReason.ByokModelUnavailable:
-				return localize('agentHost.changeset.pr.generationByokModelUnavailable', "The BYOK model used to generate a pull request title and description is unavailable. Enter them manually.");
+			case AgentHostUtilityModelUnavailableReason.ClaudeCliNotFound:
+				return localize('agentHost.changeset.pr.generationClaudeCliNotFound', "Install the Claude Code CLI to generate a pull request title and description, or enter them manually.");
 		}
 	}
 
@@ -802,7 +792,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 		return message;
 	}
 
-	private _buildTitleAndDescriptionPrompt(branchName: string, base: string, conversation: string | undefined, changeSummary: string): ICopilotUtilityChatMessage[] {
+	private _buildTitleAndDescriptionPrompt(branchName: string, base: string, conversation: string | undefined, changeSummary: string): IUtilityChatMessage[] {
 		const userSections: string[] = [
 			`Branch: ${branchName}`,
 			`Base branch: ${base}`,
