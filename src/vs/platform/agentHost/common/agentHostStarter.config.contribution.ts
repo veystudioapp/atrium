@@ -17,9 +17,7 @@ import {
 	AgentHostSessionModelOptionsSettingId,
 	AgentHostAutoAttachPullRequestsSettingId,
 	AgentHostGitTurnCheckpointsSettingId,
-	AgentHostByokModelsEnabledSettingId,
 	CanvasesEnabledSettingId,
-	AgentHostBrowserUseEnabledSettingId,
 	AgentHostMcpToolRoutingEnabledSettingId,
 	AgentHostClaudeAgentEnabledSettingId,
 	AgentHostCodexAgentBinaryArgsSettingId,
@@ -42,7 +40,6 @@ import {
 	AgentHostOTelServiceNameSettingId,
 	AgentHostSystemProxyEnabledSettingId,
 	AgentHostWorkspaceSnapshotEnabledSettingId,
-	AgentHostMcpSkillsEnabledSettingId,
 } from './agentService.js';
 import {
 	AgentHostAhpJsonlLoggingEnabledConfigKey,
@@ -51,11 +48,8 @@ import {
 	agentHostSessionModelOptionsValues,
 	AgentHostAutoAttachPullRequestsConfigKey,
 	AgentHostGitTurnCheckpointsConfigKey,
-	AgentHostByokModelsEnabledConfigKey,
-	AgentHostByokModelsEnabledDefault,
 	AgentHostCanvasesEnabledConfigKey,
 	AgentHostCodexEnabledConfigKey,
-	AgentHostBrowserUseEnabledConfigKey,
 	AgentHostMcpToolRoutingEnabledConfigKey,
 	AgentHostMarkdownPlanRichLinksEnabledConfigKey,
 	AgentHostOverlapProviderPreparationConfigKey,
@@ -66,7 +60,6 @@ import {
 	agentHostResumeSessionsConfiguration,
 	AgentHostSystemProxyEnabledConfigKey,
 	AgentHostWorkspaceSnapshotEnabledConfigKey,
-	AgentHostMcpSkillsEnabledConfigKey,
 } from './agentHostSchema.js';
 import { AgentMergeConfigKey, AgentMergeSettingId, AGENT_MERGE_SETTING_TAG } from './agentMerge.js';
 import { ChatProvidersConfigKey, ChatProvidersSettingId } from './agentHostChatProviders.js';
@@ -157,7 +150,7 @@ configurationRegistry.registerConfiguration({
 	properties: {
 		[AgentHostAhpJsonlLoggingSettingId]: {
 			type: 'boolean',
-			description: nls.localize('chat.agentHost.ahpJsonlLogging', "When enabled, captures AHP transport messages once: in the window for local and remote connections, or on the host for Mission Control connections. Enabled by default only in Insiders. Each logging process stops capture after writing 500 MiB across all connections, including reconnects. Existing per-connection rotation still applies. Restart the window or host process to reset its budget. Mission Control host capture follows the host's owning window setting, including live changes."),
+			description: nls.localize('chat.agentHost.ahpJsonlLogging', "When enabled, captures AHP transport messages in the window for local and remote connections. Enabled by default only in Insiders. Each logging process stops capture after writing 500 MiB across all connections, including reconnects. Existing per-connection rotation still applies. Restart the window or host process to reset its budget."),
 			default: isAhpJsonlLoggingEnabled(product.quality),
 			tags: ['experimental', 'advanced'],
 			agentHost: { key: AgentHostAhpJsonlLoggingEnabledConfigKey, scope: AgentHostConfigurationSyncScope.Local },
@@ -302,7 +295,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[ModelRouterEnabledSettingId]: {
 			type: 'boolean',
-			markdownDescription: nls.localize('chat.copilot.modelRouter.enabled', "When enabled, Copilot in Agent Host sessions offers each model router in `~/.agents/model-routers/` and `~/.copilot/model-routers/` as a model. A router picks a model for each turn from the routes you write. The routers on this machine are also registered with the remote agent hosts that VS Code connects to directly, such as over SSH, a tunnel, WSL or a dev container, so that sessions there offer them too. Every client connected to such a host can read the text of a registered router. Routers are not registered with a machine reached through GitHub Environments, which offers the routers in its own folders. The built-in `model-router` skill can write and check routers."),
+			markdownDescription: nls.localize('chat.copilot.modelRouter.enabled', "When enabled, Copilot in Agent Host sessions offers each model router in `~/.agents/model-routers/` and `~/.copilot/model-routers/` as a model. A router picks a model for each turn from the routes you write. The routers on this machine are also registered with the remote agent hosts that VS Code connects to directly, such as over SSH, a tunnel, WSL or a dev container, so that sessions there offer them too. Every client connected to such a host can read the text of a registered router. The built-in `model-router` skill can write and check routers."),
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['preview', 'advanced', 'experimental'],
@@ -341,14 +334,6 @@ configurationRegistry.registerConfiguration({
 			tags: ['experimental'],
 			experiment: { mode: 'auto' },
 			agentHost: { key: AgentHostResumeSessionsAfterRestartConfigKey, scope: AgentHostConfigurationSyncScope.Local },
-		},
-		[AgentHostMcpSkillsEnabledSettingId]: {
-			type: 'boolean',
-			description: nls.localize('chat.agentHost.mcpSkills.enabled', "When enabled, Copilot agent sessions discover and use skills served by MCP servers. Changes apply to new sessions."),
-			default: true,
-			scope: ConfigurationScope.APPLICATION,
-			experiment: { mode: 'auto' },
-			agentHost: { key: AgentHostMcpSkillsEnabledConfigKey },
 		},
 		[AgentHostWorkspaceSnapshotEnabledSettingId]: {
 			type: 'boolean',
@@ -396,14 +381,6 @@ configurationRegistry.registerConfiguration({
 			agentHost: { key: AgentHostSystemProxyEnabledConfigKey },
 		},
 		...computerUseConfigurationProperties,
-		[AgentHostBrowserUseEnabledSettingId]: {
-			type: 'boolean',
-			markdownDescription: nls.localize('chat.agentHost.browserUse.enabled', "When enabled, local Copilot agent sessions offer GitHub's Browser Use plugin, which can operate pages in Google Chrome or Microsoft Edge through the [GitHub Copilot browser extension](https://chromewebstore.google.com/detail/github-copilot/hblomdgalaelcilcdepgohfcogjiijhe). Turn it on with `/plugin enable browser-use` in a Copilot chat, then run `/browser-use:doctor` to check your setup. Requires Node.js 22 or later on your `PATH`. Changes take effect after a restart."),
-			default: false,
-			tags: ['preview', 'advanced'],
-			experiment: { mode: 'startup' },
-			agentHost: { key: AgentHostBrowserUseEnabledConfigKey, scope: AgentHostConfigurationSyncScope.Local },
-		},
 		[AgentHostMcpToolRoutingEnabledSettingId]: {
 			type: 'boolean',
 			description: nls.localize('chat.agentHost.experimental.mcpToolRouting', "When enabled and tool search is available, agent-host sessions offer routing tools for configured MCP servers and Connectors, using server names and cached MCP tool metadata to discover relevant servers. Selecting a routing tool can request authentication and waits for the server's current tools. Connector-owned servers do not show proactive sign-in hints when this setting is enabled. Other servers without routing tools retain proactive sign-in hints. Newly created sessions pick up changes to this setting."),
@@ -450,14 +427,6 @@ configurationRegistry.registerConfiguration({
 					}
 				}
 			},
-		},
-		[AgentHostByokModelsEnabledSettingId]: {
-			type: 'boolean',
-			description: nls.localize('chat.agentHost.byokModels.enabled', "When enabled, extension-provided BYOK ('bring your own key') models can run in agent-host sessions. Changes are synchronized to the running agent host and do not require a restart."),
-			default: AgentHostByokModelsEnabledDefault,
-			tags: ['experimental', 'advanced'],
-			experiment: { mode: 'startup' },
-			agentHost: { key: AgentHostByokModelsEnabledConfigKey, scope: AgentHostConfigurationSyncScope.Local },
 		},
 		[AgentHostCodexAgentEnabledSettingId]: {
 			type: 'boolean',

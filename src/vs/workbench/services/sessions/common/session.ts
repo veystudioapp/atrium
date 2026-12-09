@@ -281,7 +281,7 @@ export interface IGitHubRepositoryRef {
  *    github.com remote.
  * 3. {@link ISessionFolder.root} is the repository's URL, `https://github.com/<owner>/<repo>`
  *    (optionally ending in `.git`), for a session that knows its repository before it has a
- *    checkout or Git metadata, such as a cloud sandbox session whose sandbox is not connected.
+ *    checkout or Git metadata, such as a remote session whose host is not connected.
  *    Such a root names the repository but no folder that a new session could start in; see
  *    {@link getGitHubRepositoryOfUrl}.
  *

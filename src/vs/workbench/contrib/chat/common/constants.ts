@@ -20,7 +20,8 @@ import { clearUserSelectedSessionType, getRememberedSessionType, storeUserSelect
 import { IAgentHostEnablementService } from '../../../../platform/agentHost/common/agentHostEnablementService.js';
 import { LOCAL_AGENT_HOST_SCHEME_PREFIX } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { isLocalAgentHostProviderDisabledByPolicy } from '../../../../platform/agentHost/common/agentService.js';
-import { requiresCopilotAgentHost, IManagedSettingsService, isTemporaryDefaultToLocalHarnessEnabled } from '../../../../platform/policy/common/copilotManagedSettings.js';
+import { isCopilotAgentHostSessionType } from '../../../../platform/agentHost/common/agentHostSessionType.js';
+import { requiresCopilotAgentHost, IManagedSettingsService } from '../../../../platform/policy/common/copilotManagedSettings.js';
 import { localize } from '../../../../nls.js';
 import { ILocalChatAvailabilityService } from './localChatAvailability.js';
 
@@ -41,13 +42,13 @@ export function localChatHiddenMessage(reason: 'unavailable' | 'failed'): string
 /**
  * Why a new chat cannot fall back to a local chat, such as once its session type could not start: an organization that
  * requires the new Copilot experience, or a feature that hides local chats, outside the exceptions of
- * {@link isEditorLocalAgentEnabled}. Undefined where it can.
+ * virtual workspaces. Undefined where it can.
  */
-export function getLocalChatFallbackRefusal(configurationService: IConfigurationService, workspace: IWorkspace, managedPolicyRequiresAgentHost: boolean, localChatHidden: boolean, reason: 'unavailable' | 'failed' = 'failed'): string | undefined {
+export function getLocalChatFallbackRefusal(_configurationService: IConfigurationService, workspace: IWorkspace, managedPolicyRequiresAgentHost: boolean, localChatHidden: boolean, reason: 'unavailable' | 'failed' = 'failed'): string | undefined {
 	if (managedPolicyRequiresAgentHost) {
 		return managedPolicyRequiresAgentHostMessage();
 	}
-	if (localChatHidden && !isLocalChatExemptFromHiding(configurationService, workspace)) {
+	if (localChatHidden && !isVirtualWorkspace(workspace)) {
 		return localChatHiddenMessage(reason);
 	}
 	return undefined;
@@ -62,12 +63,6 @@ export const CONTINUE_CHAT_IN_COPILOT_ACTION_ID = 'workbench.action.chat.continu
 export const CONTINUE_AGENT_HOST_CHAT_IN_COPILOT_ACTION_ID = 'workbench.action.chat.continueAgentHostChatInCopilot';
 
 export { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-
-export const enum BYOKUtilityModelDefault {
-	None = 'none',
-	MainAgent = 'mainAgent',
-	Copilot = 'copilot',
-}
 
 /** Where a session opens when selected in the sessions of the Chat view: {@link ChatConfiguration.ChatViewSessionsOpenChatIn}. */
 export enum ChatViewSessionsOpenChatIn {
@@ -98,7 +93,6 @@ export enum ChatConfiguration {
 	ExploreAgentDefaultModel = 'chat.exploreAgent.defaultModel',
 	UtilityModel = 'chat.utilityModel',
 	UtilitySmallModel = 'chat.utilitySmallModel',
-	BYOKUtilityModelDefault = 'chat.byokUtilityModelDefault',
 	RequestQueueingDefaultAction = 'chat.requestQueuing.defaultAction',
 	SaveBeforeSend = 'chat.saveBeforeSend',
 	AgentStatusEnabled = 'chat.agentsControl.enabled',
@@ -179,8 +173,6 @@ export enum ChatConfiguration {
 	AgentsWindowBannerEnabled = 'chat.agentsWindowBanner.enabled',
 	AgentsWindowBannerDeveloperMode = 'chat.agentsWindowBanner.developerMode',
 	AgentsWindowBannerRevealCurrentSession = 'chat.agentsWindowBanner.revealCurrentSession',
-	CopilotHarnessIntroductionMode = 'chat.copilotHarnessIntroduction.mode',
-	HarnessSwitchFeedbackSurveyEnabled = 'chat.harnessSwitchFeedbackSurvey.enabled',
 
 	ChatCustomizationsStructuredPreviewEnabled = 'chat.customizations.structuredPreview.enabled',
 	ChatCustomizationsShowInChatInput = 'chat.customizations.showInChatInput',
@@ -205,17 +197,12 @@ export enum ChatConfiguration {
 	ToolRiskAssessmentModel = 'chat.tools.riskAssessment.model',
 	DefaultNewSessionMode = 'chat.newSession.defaultMode',
 	AgentHostDebugLogsDefaultExportLocation = 'chat.agentHost.debugLogs.defaultExportLocation',
-	EditorPreferCopilotHarness = 'chat.editor.preferCopilotHarness',
-	DefaultToCopilotHarness = 'chat.defaultToCopilotHarness',
-	TemporaryDefaultToLocalHarness = 'chat.temporaryDefaultToLocalHarness',
-	EditorLocalAgentEnabled = 'chat.editor.localAgent.enabled',
 	AgentsHandoffTipMode = 'chat.agentsHandoffTip.mode',
 	AgentsHandoffTipDelaySeconds = 'chat.agentsHandoffTip.delaySeconds',
 	BtwTipEnabled = 'chat.btwTip.enabled',
 	AutomateTipEnabled = 'chat.automateTip.enabled',
 	SendInBackgroundTipEnabled = 'chat.sendInBackgroundTip.enabled',
 	ComputerUseTipEnabled = 'chat.computerUseTip.enabled',
-	CopilotCliCommandEnabled = 'chat.copilotCliCommand.enabled',
 
 	IncrementalRendering = 'chat.experimental.incrementalRendering.enabled',
 	IncrementalRenderingStyle = 'chat.experimental.incrementalRendering.animationStyle',
@@ -228,19 +215,6 @@ export enum ChatConfiguration {
 }
 
 export const CHAT_ATTACH_CONTEXT_ACTION_ID = 'workbench.action.chat.attachContext';
-
-export const enum CopilotHarnessIntroductionMode {
-	Off = 'off',
-	NewSession = 'newSession',
-	AfterRequest = 'afterRequest',
-}
-
-export function getCopilotHarnessIntroductionMode(configurationService: IConfigurationService): CopilotHarnessIntroductionMode {
-	const mode = configurationService.getValue<CopilotHarnessIntroductionMode>(ChatConfiguration.CopilotHarnessIntroductionMode);
-	return mode === CopilotHarnessIntroductionMode.NewSession || mode === CopilotHarnessIntroductionMode.AfterRequest
-		? mode
-		: CopilotHarnessIntroductionMode.Off;
-}
 
 export const enum ChatClosedPromoNotification {
 	None = 'none',
@@ -561,38 +535,57 @@ export function isSupportedChatFileScheme(accessor: ServicesAccessor, scheme: st
 }
 
 /**
+ * The agent-host harness a new chat defaults to: Claude, or Codex while Claude is
+ * disabled by policy or only Codex has registered. Claude is returned while neither
+ * has registered yet, so a new chat reports when it cannot start rather than
+ * picking another harness.
+ */
+export function getDefaultAgentHostSessionType(
+	configurationService: IConfigurationService,
+	chatSessionsService: Pick<IChatSessionsService, 'getChatSessionContribution'>,
+): string {
+	const claudeDisabled = isLocalAgentHostSessionTypeDisabledByPolicy(SessionType.AgentHostClaude, configurationService);
+	const codexDisabled = isLocalAgentHostSessionTypeDisabledByPolicy(SessionType.AgentHostCodex, configurationService);
+	const claudeRegistered = !!chatSessionsService.getChatSessionContribution(SessionType.AgentHostClaude);
+	const codexRegistered = !!chatSessionsService.getChatSessionContribution(SessionType.AgentHostCodex);
+	if (!claudeDisabled && (claudeRegistered || !codexRegistered || codexDisabled)) {
+		return SessionType.AgentHostClaude;
+	}
+	return codexDisabled ? SessionType.AgentHostClaude : SessionType.AgentHostCodex;
+}
+
+/**
+ * Whether the session type belongs to a GitHub Copilot harness, which is no
+ * longer offered: the local and remote agent host, extension CLI, cloud agent
+ * and cloud sandbox harnesses.
+ */
+function isRetiredSessionType(sessionType: string): boolean {
+	return sessionType === SessionType.CopilotCLI
+		|| sessionType === SessionType.CopilotCloud
+		|| sessionType === SessionType.CloudSandbox
+		|| sessionType === SessionType.CloudAutomationRun
+		|| sessionType === SessionType.Growth
+		|| isCopilotAgentHostSessionType(sessionType);
+}
+
+/**
  * Returns the effective default session type for a new chat in the VS Code
- * editor window.
- *
- * When the agent host is enabled and either `chat.defaultToCopilotHarness` is enabled or the
- * agent sandbox is enforced by policy, Agent Host Copilot CLI is the default. It falls back to
- * the local harness when enabled, or to the first visible non-local provider.
+ * editor window: the Claude agent-host harness, falling back to Codex (see
+ * {@link getDefaultAgentHostSessionType}). Where no agent-host harness can
+ * run (see {@link isEditorLocalAgentEnabled}), the local session type is returned.
  */
 export function getComputedDefaultSessionType(
 	configurationService: IConfigurationService,
 	chatSessionsService: Pick<IChatSessionsService, 'getChatSessionContribution' | 'getAllChatSessionContributions'>,
 	workspace: IWorkspace,
 	agentHostEnabled: boolean,
-	managedSandboxEnforced = false,
+	_managedSandboxEnforced = false,
 	managedPolicyRequiresAgentHost = false,
-	localChatHidden = false
+	_localChatHidden = false
 ): string {
-	if (managedPolicyRequiresAgentHost) {
-		return SessionType.AgentHostCopilot;
-	}
-
-	if (agentHostEnabled && isCopilotHarnessDefault(configurationService, managedSandboxEnforced)) {
-		return SessionType.AgentHostCopilot;
-	}
-
-	if (isEditorLocalAgentEnabled(configurationService, workspace, agentHostEnabled && managedSandboxEnforced, localChatHidden)) {
-		return localChatSessionType;
-	}
-
-	// Without another session type, a new chat is local, unless a feature hides local chats: then it is Copilot, which reports
-	// when it cannot start rather than a local chat starting in its place
-	return getVisibleNonLocalEditorChatSessionTypes(configurationService, chatSessionsService, workspace)[0]
-		?? (localChatHidden && !isLocalChatExemptFromHiding(configurationService, workspace) ? SessionType.AgentHostCopilot : localChatSessionType);
+	return !managedPolicyRequiresAgentHost && isEditorLocalAgentEnabled(workspace, agentHostEnabled)
+		? localChatSessionType
+		: getDefaultAgentHostSessionType(configurationService, chatSessionsService);
 }
 
 export function isNewChatSessionTypeUsable(
@@ -605,25 +598,25 @@ export function isNewChatSessionTypeUsable(
 	managedPolicyRequiresAgentHost = false,
 	localChatHidden = false,
 ): boolean {
-	if (managedPolicyRequiresAgentHost && sessionType === localChatSessionType) {
+	if (isRetiredSessionType(sessionType)) {
 		return false;
+	}
+	if (sessionType === localChatSessionType) {
+		return !managedPolicyRequiresAgentHost && isEditorLocalAgentEnabled(workspace, agentHostEnabled);
 	}
 	const contribution = chatSessionsService.getChatSessionContribution(sessionType);
 	if (contribution?.hideFromSessionTypePicker) {
 		return false;
-	}
-	if (sessionType === localChatSessionType) {
-		return isEditorLocalAgentEnabled(configurationService, workspace, agentHostEnabled && managedSandboxEnforced, localChatHidden);
 	}
 	if (isAgentHostTarget(sessionType)) {
 		// Remote agent hosts are per-window; require that this window registered the host's contribution.
 		return agentHostEnabled
 			&& (!isRemoteAgentHostTarget(sessionType) || !!contribution)
 			&& !isLocalAgentHostSessionTypeDisabledByPolicy(sessionType, configurationService)
-			// In workspaces with virtual folders, defer to contribution visibility for non-Copilot harnesses.
-			&& (!!contribution || !sessionType.startsWith(LOCAL_AGENT_HOST_SCHEME_PREFIX) || sessionType === SessionType.AgentHostCopilot || !hasVirtualWorkspaceContent(workspace));
+			// In workspaces with virtual folders, defer to contribution visibility.
+			&& (!!contribution || !sessionType.startsWith(LOCAL_AGENT_HOST_SCHEME_PREFIX) || !hasVirtualWorkspaceContent(workspace));
 	}
-	return isVisibleEditorChatSessionType(sessionType, configurationService, chatSessionsService, workspace, managedSandboxEnforced);
+	return isVisibleEditorChatSessionType(sessionType, configurationService, chatSessionsService, workspace, managedSandboxEnforced, agentHostEnabled, managedPolicyRequiresAgentHost, localChatHidden);
 }
 
 /**
@@ -644,7 +637,7 @@ export type SessionTypeSelectionReason =
 	| 'rememberedSelection'
 	/** The current session's usable type was preserved. */
 	| 'currentSession'
-	/** The Copilot harness preference replaced a local current session. */
+	/** The managed policy that requires the agent host replaced a local session. */
 	| 'copilotPreference'
 	/** An intended Agent Host session could not be acquired, so Local was used. */
 	| 'agentHostUnavailable'
@@ -693,37 +686,27 @@ export function getDefaultNewChatSessionTypeAndReasonFromServices(
 ): IResolvedNewChatSessionType {
 	// A harness disabled by policy can only show saved chats read-only, so an explicit request for
 	// it falls through to the regular resolution instead of opening an unusable new chat. So does
-	// the retired extension-host Copilot CLI, which can no longer start a chat.
-	const explicitOverride = options?.explicitOverride && options.explicitOverride !== SessionType.CopilotCLI && !isLocalAgentHostSessionTypeDisabledByPolicy(options.explicitOverride, configurationService) ? options.explicitOverride : undefined;
-	if (managedPolicyRequiresAgentHost && (!explicitOverride || explicitOverride === localChatSessionType)) {
-		return { sessionType: SessionType.AgentHostCopilot, selectionReason: 'copilotPreference' };
-	}
+	// a retired harness, which can no longer start a chat.
+	const explicitOverride = options?.explicitOverride
+		&& !isRetiredSessionType(options.explicitOverride)
+		&& (options.explicitOverride !== localChatSessionType || isEditorLocalAgentEnabled(workspace, agentHostEnabled))
+		&& !isLocalAgentHostSessionTypeDisabledByPolicy(options.explicitOverride, configurationService) ? options.explicitOverride : undefined;
 	if (explicitOverride) {
 		return { sessionType: explicitOverride, selectionReason: 'explicitOverride' };
 	}
 
-	const preferCopilotHarness = agentHostEnabled && isCopilotHarnessPreferred(configurationService, managedSandboxEnforced);
 	const localChatHidden = options?.localChatHidden ?? false;
 	const remembered = getUsableRememberedSessionType(storageService, configurationService, chatSessionsService, workspace, agentHostEnabled, managedSandboxEnforced, localChatHidden);
-	if (remembered && (remembered !== localChatSessionType || !preferCopilotHarness)) {
+	if (remembered) {
 		return { sessionType: remembered, selectionReason: 'rememberedSelection' };
 	}
-
-	let resolved: IResolvedNewChatSessionType;
 	if (options?.currentSessionType && isNewChatSessionTypeUsable(options.currentSessionType, configurationService, chatSessionsService, workspace, agentHostEnabled, managedSandboxEnforced, false, localChatHidden)) {
-		resolved = { sessionType: options.currentSessionType, selectionReason: 'currentSession' };
-	} else if (remembered) {
-		resolved = { sessionType: remembered, selectionReason: 'rememberedSelection' };
-	} else {
-		resolved = {
-			sessionType: getComputedDefaultSessionType(configurationService, chatSessionsService, workspace, agentHostEnabled, managedSandboxEnforced, false, localChatHidden),
-			selectionReason: 'computedDefault'
-		};
+		return { sessionType: options.currentSessionType, selectionReason: 'currentSession' };
 	}
-
-	return resolved.sessionType === localChatSessionType && preferCopilotHarness
-		? { sessionType: SessionType.AgentHostCopilot, selectionReason: 'copilotPreference' }
-		: resolved;
+	return {
+		sessionType: getComputedDefaultSessionType(configurationService, chatSessionsService, workspace, agentHostEnabled, managedSandboxEnforced, managedPolicyRequiresAgentHost, localChatHidden),
+		selectionReason: 'computedDefault'
+	};
 }
 
 export function getDefaultNewChatSessionTypeAndReason(
@@ -774,99 +757,37 @@ export function recordUserSelectedSessionType(
 }
 
 /**
- * Whether new editor and panel chats should default to the Agent Host Copilot SDK. Enterprises
- * whose managed settings mandate the SDK sandbox floor get this behavior regardless of
- * `chat.defaultToCopilotHarness`.
+ * Whether the extension-host local chat harness can start new chats. It only
+ * stands in where no agent-host harness can run: while the agent host is
+ * disabled, and in virtual workspaces, whose files the agent host cannot work on.
  */
-function isCopilotHarnessDefault(configurationService: IConfigurationService, managedSandboxEnforced = false): boolean {
-	return !isTemporaryDefaultToLocalHarnessEnabled(configurationService)
-		&& (configurationService.getValue<boolean>(ChatConfiguration.DefaultToCopilotHarness) === true || managedSandboxEnforced);
+function isEditorLocalAgentEnabled(workspace: IWorkspace, agentHostEnabled: boolean): boolean {
+	return !agentHostEnabled || isVirtualWorkspace(workspace);
 }
 
 /**
- * Whether the Agent Host Copilot SDK replaces the local harness whenever the local harness would
- * otherwise be picked for a new chat. Implied by an enterprise-mandated sandbox floor.
+ * Whether the session target picker offers the session type: a registered
+ * Claude or Codex harness, or the local harness where it stands in for them
+ * (see {@link isEditorLocalAgentEnabled}). GitHub Copilot harnesses are never offered.
  */
-function isCopilotHarnessPreferred(configurationService: IConfigurationService, managedSandboxEnforced = false): boolean {
-	return !isTemporaryDefaultToLocalHarnessEnabled(configurationService)
-		&& (configurationService.getValue<boolean>(ChatConfiguration.EditorPreferCopilotHarness) === true || managedSandboxEnforced);
-}
-
-/**
- * Whether the legacy local chat harness is enabled. Virtual workspaces always keep it. Outside
- * virtual workspaces, an enterprise-mandated sandbox floor disables it: the sandbox is implemented
- * by the Agent Host, so the enterprise has declared these users governed.
- *
- * A feature that hides local chats (`localChatHidden`, see `ILocalChatAvailabilityService`) turns
- * them off, also as the fallback of a new chat, except for the documented exceptions of
- * {@link isLocalChatExemptFromHiding}: virtual workspaces, and the managed policy that keeps
- * local chat the default.
- */
-export function isEditorLocalAgentEnabled(configurationService: IConfigurationService, workspace: IWorkspace, managedSandboxEnforced = false, localChatHidden = false): boolean {
-	if (isVirtualWorkspace(workspace) || isTemporaryDefaultToLocalHarnessEnabled(configurationService)) {
-		return true;
-	}
-
-	if (managedSandboxEnforced) {
-		return false;
-	}
-
-	// A feature that hides new local chats turns them off as the setting does, leaving the setting as it is
-	return !localChatHidden && (configurationService.getValue<boolean>(ChatConfiguration.EditorLocalAgentEnabled) ?? true);
-}
-
-/**
- * Whether local chats stay available while a feature hides them: in virtual workspaces, whose files only local chat and
- * Copilot work on, and while the managed policy keeps local chat the default of new chats.
- */
-function isLocalChatExemptFromHiding(configurationService: IConfigurationService, workspace: IWorkspace): boolean {
-	return isVirtualWorkspace(workspace) || isTemporaryDefaultToLocalHarnessEnabled(configurationService);
-}
-
 export function isVisibleEditorChatSessionType(
 	sessionType: string,
-	configurationService: IConfigurationService,
+	_configurationService: IConfigurationService,
 	chatSessionsService: Pick<IChatSessionsService, 'getChatSessionContribution' | 'getAllChatSessionContributions'>,
 	workspace: IWorkspace,
-	managedSandboxEnforced = false,
+	_managedSandboxEnforced = false,
 	agentHostEnabled = true,
 	managedPolicyRequiresAgentHost = false,
-	localChatHidden = false
+	_localChatHidden = false
 ): boolean {
-	if (managedPolicyRequiresAgentHost && sessionType === localChatSessionType) {
-		return true;
+	if (isRetiredSessionType(sessionType)) {
+		return false;
 	}
 	if (sessionType === localChatSessionType) {
-		return isEditorLocalAgentEnabled(configurationService, workspace, agentHostEnabled && managedSandboxEnforced, localChatHidden)
-			|| (!localChatHidden && getVisibleNonLocalEditorChatSessionTypes(configurationService, chatSessionsService, workspace).length === 0);
+		return !managedPolicyRequiresAgentHost && isEditorLocalAgentEnabled(workspace, agentHostEnabled);
 	}
-
-	if (sessionType === SessionType.CopilotCLI) {
-		return false;
-	}
-
-	// The sandbox-backed Cloud type stands in for the extension's cloud agent while it is
-	// registered, so the picker offers a single Cloud entry whose backend follows the setting.
-	if (sessionType === SessionType.CopilotCloud && chatSessionsService.getChatSessionContribution(SessionType.CloudSandbox)) {
-		return false;
-	}
-
 	const contribution = chatSessionsService.getChatSessionContribution(sessionType);
 	return !!contribution && !contribution.hideFromSessionTypePicker;
-}
-
-function getVisibleNonLocalEditorChatSessionTypes(
-	configurationService: IConfigurationService,
-	chatSessionsService: Pick<IChatSessionsService, 'getChatSessionContribution' | 'getAllChatSessionContributions'>,
-	workspace: IWorkspace
-): string[] {
-	const sessionTypes = new Set<string>();
-	for (const contribution of chatSessionsService.getAllChatSessionContributions()) {
-		if (contribution.type !== localChatSessionType && isVisibleEditorChatSessionType(contribution.type, configurationService, chatSessionsService, workspace)) {
-			sessionTypes.add(contribution.type);
-		}
-	}
-	return Array.from(sessionTypes);
 }
 
 export const MANAGE_CHAT_COMMAND_ID = 'workbench.action.chat.manage';

@@ -118,7 +118,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 function runClaude(claude: string, args: readonly string[], prompt: string, token: CancellationToken): Promise<string> {
 	return new Promise<string>((resolve, reject) => {
 		const env: NodeJS.ProcessEnv = { ...process.env };
-		delete env['ELECTRON_RUN_AS_NODE'];
+		delete env.ELECTRON_RUN_AS_NODE;
 		for (const key of Object.keys(env)) {
 			if (key.startsWith('VSCODE_')) {
 				delete env[key];

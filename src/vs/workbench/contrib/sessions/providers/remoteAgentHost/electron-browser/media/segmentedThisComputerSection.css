@@ -83,28 +83,15 @@
 	white-space: nowrap;
 }
 
-/* Keep the short Off and Dev Tunnels labels whole; the GitHub Environments label between them ellipsizes when narrow. */
+/* Keep the short Off and Dev Tunnels labels whole. */
 .remotes-segmented-this-computer .monaco-custom-radio > .monaco-button:first-child,
 .remotes-segmented-this-computer .monaco-custom-radio > .monaco-button:last-child {
 	flex-shrink: 0;
 }
 
 .remotes-segmented-this-computer-status,
-.remotes-segmented-this-computer-policy,
 .remotes-segmented-this-computer-description {
 	margin: 0;
-}
-
-.remotes-segmented-this-computer-policy:not([hidden]) {
-	display: flex;
-	align-items: baseline;
-	gap: var(--vscode-spacing-size40);
-}
-
-.remotes-segmented-this-computer-policy > .codicon {
-	flex-shrink: 0;
-	align-self: center;
-	color: var(--vscode-descriptionForeground);
 }
 
 .remotes-segmented-this-computer-status,

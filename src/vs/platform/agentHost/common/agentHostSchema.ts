@@ -10,7 +10,6 @@ import { TelemetryConfiguration, TelemetryLevel } from '../../telemetry/common/t
 import { telemetryLevelToAgentHostValue } from './agentHostTelemetry.js';
 import { SessionConfigKey, type SessionSandboxEnabled } from './sessionConfigKeys.js';
 import { AgentHostClaudeAccountsConfigKey, type IClaudeAccount } from './claudeSessionConfigKeys.js';
-import { MissionControlUseLocalCredentialsConfigKey } from './missionControlEnvironment.js';
 import type { IShellInitScript } from './shellInitScript.js';
 import type { SessionConfigPropertySchema, SessionConfigSchema } from './state/protocol/commands.js';
 import { JsonRpcErrorCodes, ProtocolError } from './state/sessionProtocol.js';
@@ -491,27 +490,12 @@ export const AgentHostDisableRepoInfoTelemetryConfigKey = 'disableRepoInfoTeleme
 /** VS Code setting forwarded into {@link AgentHostDisableRepoInfoTelemetryConfigKey}. */
 export const DISABLE_REPO_INFO_TELEMETRY_SETTING_ID = 'chat.advanced.debug.disableRepoInfoTelemetry';
 
-/** Whether extension-provided BYOK models are enabled. */
-export const AgentHostByokModelsEnabledConfigKey = 'byokModelsEnabled';
-/** Shared default for the root config and mirrored workbench setting. */
-export const AgentHostByokModelsEnabledDefault = true;
-
 /**
  * Root config key mirrored from `chat.utilitySmallModel`: a `${vendor}/${id}`
  * model that overrides the default model for host utility flows such as title
  * and pull request generation. Empty uses the default behavior.
  */
 export const AgentHostUtilitySmallModelConfigKey = 'utilitySmallModel';
-
-/**
- * Root config key mirrored from `chat.byokUtilityModelDefault`: the default
- * utility model when the chat's selected main agent model is BYOK.
- */
-export const AgentHostByokUtilityModelDefaultConfigKey = 'byokUtilityModelDefault';
-
-/** Values of {@link AgentHostByokUtilityModelDefaultConfigKey}; keep in sync with `BYOKUtilityModelDefault` in the chat contribution. */
-export const AgentHostByokUtilityModelDefaults = ['none', 'mainAgent', 'copilot'] as const;
-export type AgentHostByokUtilityModelDefault = typeof AgentHostByokUtilityModelDefaults[number];
 
 /**
  * Root config key forwarded from the renderer carrying the experiment-aware
@@ -593,9 +577,6 @@ export const AgentHostSystemProxyEnabledConfigKey = 'systemProxyEnabled';
 /** Root config key forwarded from the renderer for GitHub's Computer Use plugin. */
 export const AgentHostComputerUseEnabledConfigKey = 'computerUseEnabled';
 
-/** Root config key forwarded from the renderer for GitHub's Browser Use plugin. */
-export const AgentHostBrowserUseEnabledConfigKey = 'browserUseEnabled';
-
 /** Root config key forwarded from the renderer for cached MCP tool routing. */
 export const AgentHostMcpToolRoutingEnabledConfigKey = 'mcpToolRoutingEnabled';
 
@@ -613,9 +594,6 @@ export const AgentHostExtensionPermissionApprovalsConfigKey = 'extensionPermissi
 
 /** Root config key forwarded from the renderer for Copilot connector discovery. */
 export const AgentHostMcpConnectorsEnabledConfigKey = 'mcpConnectorsEnabled';
-
-/** Root config key forwarded from the renderer enabling the runtime's `MCP_SKILLS` feature. */
-export const AgentHostMcpSkillsEnabledConfigKey = 'mcpSkillsEnabled';
 
 /**
  * Independently synchronized proxy settings retain their VS Code `http.*`
@@ -939,16 +917,10 @@ const mcpServersValueProperties: Record<string, SessionConfigPropertySchema> = {
 
 export const platformRootSchema = createSchema({
 	...agentHostProxyConfigDefinition,
-	[MissionControlUseLocalCredentialsConfigKey]: schemaProperty<boolean>({
-		type: 'boolean',
-		title: localize('agentHost.config.localCredentials.title', "Use Local Credentials"),
-		description: localize('agentHost.config.localCredentials.description', "Use this host's GitHub and Copilot credentials for same-account Mission Control sessions."),
-		readOnly: true,
-	}),
 	[AgentHostAhpJsonlLoggingEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.ahpJsonlLogging.title', "AHP Transport Logging"),
-		description: localize('agentHost.config.ahpJsonlLogging.description', "Capture Mission Control AHP transport messages on the host."),
+		description: localize('agentHost.config.ahpJsonlLogging.description', "Capture AHP transport messages on the host."),
 		readOnly: true,
 	}),
 	[SessionConfigKey.Permissions]: permissionsProperty,
@@ -971,29 +943,11 @@ export const platformRootSchema = createSchema({
 		description: localize('agentHost.config.editTelemetryEnabled.description', "Whether edit attribution telemetry is enabled for Agent Host sessions."),
 		default: true,
 	}),
-	[AgentHostByokModelsEnabledConfigKey]: schemaProperty<boolean>({
-		type: 'boolean',
-		title: localize('agentHost.config.byokModelsEnabled.title', "BYOK Models"),
-		description: localize('agentHost.config.byokModelsEnabled.description', "Whether extension-provided BYOK models are enabled."),
-		default: AgentHostByokModelsEnabledDefault,
-	}),
 	[AgentHostUtilitySmallModelConfigKey]: schemaProperty<string>({
 		type: 'string',
 		title: localize('agentHost.config.utilitySmallModel.title', "Utility Model"),
 		description: localize('agentHost.config.utilitySmallModel.description', "The `vendor/id` of a BYOK model that overrides the default model for utility flows such as title and pull request generation. Empty uses the default behavior."),
 		default: '',
-	}),
-	[AgentHostByokUtilityModelDefaultConfigKey]: schemaProperty<AgentHostByokUtilityModelDefault>({
-		type: 'string',
-		title: localize('agentHost.config.byokUtilityModelDefault.title', "BYOK Utility Model Default"),
-		description: localize('agentHost.config.byokUtilityModelDefault.description', "The default model for utility flows when the chat's selected main agent model is a BYOK model. A configured utility model takes precedence."),
-		enum: [...AgentHostByokUtilityModelDefaults],
-		enumDescriptions: [
-			localize('agentHost.config.byokUtilityModelDefault.none', "Do not use a default utility model."),
-			localize('agentHost.config.byokUtilityModelDefault.mainAgent', "Use the selected BYOK main agent model."),
-			localize('agentHost.config.byokUtilityModelDefault.copilot', "Use the default GitHub Copilot utility model."),
-		],
-		default: 'copilot',
 	}),
 	[AgentHostCodexEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
@@ -1078,12 +1032,6 @@ export const platformRootSchema = createSchema({
 		description: localize('agentHost.config.computerUseEnabled.description', "Whether Copilot agent sessions on macOS and Windows offer GitHub's Computer Use plugin to operate desktop applications on the machine running the agent host."),
 		default: false,
 	}),
-	[AgentHostBrowserUseEnabledConfigKey]: schemaProperty<boolean>({
-		type: 'boolean',
-		title: localize('agentHost.config.browserUseEnabled.title', "Browser Use"),
-		description: localize('agentHost.config.browserUseEnabled.description', "Whether local Copilot agent sessions offer GitHub's Browser Use plugin."),
-		default: false,
-	}),
 	[AgentHostMcpToolRoutingEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.mcpToolRoutingEnabled.title', "MCP Tool Routing"),
@@ -1146,12 +1094,6 @@ export const platformRootSchema = createSchema({
 		title: localize('agentHost.config.mcpConnectorsEnabled.title', "Copilot Connectors"),
 		description: localize('agentHost.config.mcpConnectorsEnabled.description', "Whether Copilot agent sessions expose MCP servers provided by connected Copilot Connectors."),
 		default: false,
-	}),
-	[AgentHostMcpSkillsEnabledConfigKey]: schemaProperty<boolean>({
-		type: 'boolean',
-		title: localize('agentHost.config.mcpSkillsEnabled.title', "MCP Skills"),
-		description: localize('agentHost.config.mcpSkillsEnabled.description', "Whether Copilot agent sessions discover and use skills served by MCP servers. Changes apply to new sessions."),
-		default: true,
 	}),
 	[AgentHostMarkdownPlanRichLinksEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',

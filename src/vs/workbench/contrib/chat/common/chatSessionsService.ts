@@ -12,7 +12,7 @@ import { IObservable, IReader } from '../../../../base/common/observable.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IPosition } from '../../../../editor/common/core/position.js';
-import { CLOUD_SANDBOX_TASK_SCHEME, isCopilotAgentHostSessionType, isRemoteAgentHostSessionType, parseAgentHostHarness, parseRemoteAgentHostSessionTypeAuthority } from '../../../../platform/agentHost/common/agentHostSessionType.js';
+import { isCopilotAgentHostSessionType, isRemoteAgentHostSessionType, parseAgentHostHarness, parseRemoteAgentHostSessionTypeAuthority } from '../../../../platform/agentHost/common/agentHostSessionType.js';
 import type { IAgentModelConfigurationReport } from '../../../../platform/agentHost/common/agentModelConfiguration.js';
 import { createDecorator, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -454,7 +454,7 @@ export function isRemoteAgentHostTarget(target: string): boolean {
  * Matches the local agent host (`agent-host-*`) and remote agent hosts (`remote-*`).
  */
 export function isAgentHostTarget(target: string): boolean {
-	return target === CLOUD_SANDBOX_TASK_SCHEME || isLocalAgentHostTarget(target) || isRemoteAgentHostTarget(target);
+	return isLocalAgentHostTarget(target) || isRemoteAgentHostTarget(target);
 }
 
 export function isAgentHostSessionResource(resource: URI): boolean {
@@ -464,10 +464,10 @@ export function isAgentHostSessionResource(resource: URI): boolean {
 /**
  * The connection authority of the agent host that runs a Copilot agent-host session on another machine: a remote
  * agent host, or the window's own agent host in a remote editor window. `undefined` for a session that runs on this
- * machine or isn't a Copilot agent-host session, and for a cloud sandbox task, which connects through a relay.
+ * machine or isn't a Copilot agent-host session.
  */
 export function getRemoteCopilotAgentHostAuthority(sessionType: string | undefined, remoteAuthority: string | undefined): string | undefined {
-	if (!sessionType || sessionType === CLOUD_SANDBOX_TASK_SCHEME || !isCopilotAgentHostSessionType(sessionType)) {
+	if (!sessionType || !isCopilotAgentHostSessionType(sessionType)) {
 		return undefined;
 	}
 	if (isRemoteAgentHostSessionType(sessionType)) {
@@ -483,12 +483,9 @@ export function getRemoteCopilotAgentHostAuthority(sessionType: string | undefin
  * calls their endpoints directly. `canServe` says whether the agent host with a connection authority would do so.
  */
 export function getAddModelsUnavailableReason(sessionType: string | undefined, remoteAuthority: string | undefined, canServe: (authority: string) => boolean): string | undefined {
-	// A cloud sandbox task connects through a relay, which is never given keys.
-	if (sessionType !== CLOUD_SANDBOX_TASK_SCHEME) {
-		const authority = getRemoteCopilotAgentHostAuthority(sessionType, remoteAuthority);
-		if (authority === undefined || canServe(authority)) {
-			return undefined;
-		}
+	const authority = getRemoteCopilotAgentHostAuthority(sessionType, remoteAuthority);
+	if (authority === undefined || canServe(authority)) {
+		return undefined;
 	}
 	return localize('chat.addModels.remoteCopilotUnsupported', "BYOK models aren't supported in remote Copilot sessions");
 }
@@ -1138,8 +1135,6 @@ export interface IChatSessionsService {
 
 	registerChatSessionContentProvider(scheme: string, provider: IChatSessionContentProvider): IDisposable;
 	canResolveChatSession(sessionType: string): Promise<boolean>;
-	/** Returns a pending sandbox migration decision only for affected Copilot submissions. */
-	confirmLegacySandboxMigration(sessionResource: URI): Promise<boolean> | undefined;
 	getOrCreateChatSession(sessionResource: URI, token: CancellationToken): Promise<IChatSession>;
 	updateChatSessionMetadata(sessionResource: URI, metadata: Record<string, unknown>): boolean;
 	/** Resolves a parsed response Markdown URI through its session content provider. */

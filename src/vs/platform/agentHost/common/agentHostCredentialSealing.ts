@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { decodeBase64, encodeBase64, encodeHex, VSBuffer } from '../../../base/common/buffer.js';
-import type { IMissionControlCredentialSealingRequest } from './agentService.js';
+import type { IAgentHostCredentialSealingRequest } from './agentService.js';
 
 interface ICredentialCipherSuite {
 	createSenderContext(options: { recipientPublicKey: CryptoKey }): Promise<{
@@ -13,9 +13,9 @@ interface ICredentialCipherSuite {
 	}>;
 }
 
-/** Seals a credential for an authenticated recipient using the portable Mission Control envelope. */
+/** Seals a credential for an authenticated recipient using the portable sealed-credential envelope. */
 export async function sealAgentHostCredential(
-	request: IMissionControlCredentialSealingRequest,
+	request: IAgentHostCredentialSealingRequest,
 	sodium: typeof import('libsodium-wrappers').default,
 	createHpkeCipherSuite: () => Promise<ICredentialCipherSuite>,
 ): Promise<string> {
@@ -23,17 +23,17 @@ export async function sealAgentHostCredential(
 		|| (request.key.algorithm !== 'x25519-sealedbox' && request.key.algorithm !== 'hpke-x25519-hkdf-sha256-aes256gcm')
 		|| (request.key.use !== 'auth-token' && request.key.use !== 'mcp-auth-token')
 		|| (request.challenge !== undefined && !/^[0-9a-f]{32}$/.test(request.challenge))) {
-		throw new Error('Invalid Mission Control credential sealing request');
+		throw new Error('Invalid credential sealing request');
 	}
 	new URL(request.resource);
 	if (!/^[A-Za-z0-9+/]{43}=$/.test(request.key.public_key)) {
-		throw new Error('Invalid Mission Control recipient key');
+		throw new Error('Invalid credential recipient key');
 	}
 	const publicKey = Uint8Array.from(decodeBase64(request.key.public_key).buffer);
 	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', publicKey));
 	const keyId = encodeBase64(VSBuffer.wrap(digest.subarray(0, 8)), false, true);
 	if (publicKey.length !== 32 || encodeBase64(VSBuffer.wrap(publicKey)) !== request.key.public_key || keyId !== request.key.key_id) {
-		throw new Error('Invalid Mission Control recipient key');
+		throw new Error('Invalid credential recipient key');
 	}
 	const plaintext = sodium.from_string(JSON.stringify({
 		cty: 'text', value: request.token,

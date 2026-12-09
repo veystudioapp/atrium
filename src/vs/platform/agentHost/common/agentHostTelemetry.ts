@@ -25,7 +25,6 @@ export const enum AgentHostClientConnectionKind {
 	WSL = 'wsl',
 	RemoteExtensionHost = 'remote_extension_host',
 	WebPubSub = 'web_pub_sub',
-	MissionControl = 'mission_control',
 	Unknown = 'unknown',
 }
 
@@ -38,7 +37,6 @@ export const agentHostClientConnectionKindValidator = vEnum(
 	AgentHostClientConnectionKind.WSL,
 	AgentHostClientConnectionKind.RemoteExtensionHost,
 	AgentHostClientConnectionKind.WebPubSub,
-	AgentHostClientConnectionKind.MissionControl,
 	AgentHostClientConnectionKind.Unknown,
 );
 
@@ -154,7 +152,7 @@ export interface ICodexAccountTelemetryContext {
 	readonly chatgptFiveHourUsedPercentBucket?: number;
 }
 
-export type CodexModelProvider = 'openai' | 'copilot' | 'other' | 'unknown';
+export type CodexModelProvider = 'openai' | 'other' | 'unknown';
 
 export interface IAgentTurnTelemetryCorrelation {
 	readonly agentSessionId: string;

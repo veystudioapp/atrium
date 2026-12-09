@@ -44,8 +44,6 @@ import { IAuthenticationMcpService } from '../../../../../services/authenticatio
 import { IAuthenticationMcpUsageService } from '../../../../../services/authentication/browser/authenticationMcpUsageService.js';
 import { AuthenticationSession, getDynamicAuthenticationProviderId, IAuthenticationService } from '../../../../../services/authentication/common/authentication.js';
 import { IDynamicAuthenticationProviderStorageService } from '../../../../../services/authentication/common/dynamicAuthenticationProviderStorage.js';
-import { CHAT_SETUP_ACTION_ID } from '../../actions/chatActions.js';
-import { ChatSetupSource, IChatSetupCommandOptions, IChatSetupResult } from '../../chatSetup/chatSetup.js';
 import { reportAgentHostAuthRecovery, reportAgentHostAuthSignInResult, type AgentHostAuthSignInData, type AgentHostAuthTrigger } from './agentHostAuthTelemetry.js';
 
 /**
@@ -1278,21 +1276,6 @@ export async function resolveAuthenticationInteractively(
 	return false;
 }
 
-/**
- * Builds the shared setup options for granting an agent host's required GitHub Copilot scopes.
- * The dialog these options force also offers the Microsoft sign-in, although this caller asks for
- * more GitHub permissions for an account that is already signed in.
- */
-export function getAgentHostSignInOptions(scopes: readonly string[]): IChatSetupCommandOptions {
-	return {
-		telemetrySource: ChatSetupSource.AgentHost,
-		forceSignInDialog: true,
-		additionalScopes: scopes,
-		dialogTitle: localize('agentHost.signInDialogTitle', "Sign in to use GitHub Copilot"),
-		disableChatViewReveal: true,
-	};
-}
-
 /** How an interactive sign-in ended. */
 export type InteractiveAuthenticationResult =
 	| { readonly kind: 'signedIn'; readonly session: AuthenticationSession }
@@ -1318,18 +1301,20 @@ async function forceAuthenticationInteractively(
 	const data: AgentHostAuthSignInData = { trigger, result: 'failed', credentialChanged: undefined, sessionMatch: undefined };
 	try {
 		const scopes = resource.scopes_supported ?? [];
-		const setupResult = await commandService.executeCommand<IChatSetupResult>(CHAT_SETUP_ACTION_ID, undefined, { ...getAgentHostSignInOptions(scopes), returnResult: true });
+		const providerId = defaultAccount?.authenticationProvider.id ?? 'github';
+		try {
+			await authenticationService.createSession(providerId, scopes, { activateImmediate: true });
+		} catch (error) {
+			if (isCancellationError(error) || (error instanceof Error && error.message === 'Cancelled')) {
+				data.result = 'cancelled';
+				return { kind: 'dismissed' };
+			}
+			throw error;
+		}
 		throwIfAuthenticationStale(options);
 		// Signing in replaces the default session, so only a sign-out or provider change is stale here.
 		if (defaultAccount && defaultAccountService.currentDefaultAccount?.authenticationProvider.id !== defaultAccount.authenticationProvider.id) {
 			throw new CancellationError();
-		}
-		if (setupResult?.success === undefined) {
-			data.result = 'cancelled';
-			return { kind: 'dismissed' };
-		}
-		if (!setupResult.success) {
-			throw setupResult.error ?? new Error(localize('agentHost.signInFailed', "Failed to sign in to use GitHub Copilot."));
 		}
 		let sessionResolution = await resolveSessionForProtectedResource(authenticationService, defaultAccountService, logService, resource, options);
 		if (sessionResolution.kind === 'signedOut' && options.authTokenCache?.getRejectedSession(resource.resource, scopes)) {

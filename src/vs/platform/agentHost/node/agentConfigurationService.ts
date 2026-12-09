@@ -17,7 +17,6 @@ import { AgentSandboxEnabledValue } from '../../sandbox/common/settings.js';
 import { resolveAgentHostSession } from '../common/agentHostSubscriptionService.js';
 import { AgentHostConfigKey, agentHostCustomizationConfigSchema, defaultAgentHostCustomizationConfigValues } from '../common/agentHostCustomizationConfig.js';
 import { getAgentCustomizationSettingsEntries, getProviderBackedRootConfigKeys, withAgentCustomizationSettings, type IAgentCustomizationSettingsRegistration } from '../common/agentCustomizationSettings.js';
-import { CopilotCliConfigKey, copilotCliConfigSchema } from '../common/copilotCliConfig.js';
 import { agentMergeRootConfigSchema, readAgentMergeInjectedConfiguration, withoutAgentMergeElevation } from '../common/agentMerge.js';
 import { chatMoveRootConfigSchema } from '../common/agentHostChatMove.js';
 import { ChatProvidersConfigKey, chatProvidersRootConfigSchema } from '../common/agentHostChatProviders.js';
@@ -169,8 +168,6 @@ export interface IAgentChatConfigurationSeed extends IDisposable {
  * malformed value in one layer transparently falls back to the next.
  */
 export interface IAgentConfigurationService {
-	/** Effective for this host lifetime; the root value remains the requested value for the next start. */
-	readonly copilotM365EnabledAtStartup: boolean;
 	readonly _serviceBrand: undefined;
 
 	/**
@@ -362,7 +359,6 @@ export interface IAgentConfigurationService {
 
 export class AgentConfigurationService extends Disposable implements IAgentConfigurationService {
 	declare readonly _serviceBrand: undefined;
-	readonly copilotM365EnabledAtStartup: boolean;
 	private _rootConfigWrite = Promise.resolve();
 	private readonly _rootTransientValueKeys = new Set<string>();
 	private readonly _sessionSandboxPolicies = new Map<ProtocolURI, ISessionSandboxPolicy>();
@@ -418,7 +414,6 @@ export class AgentConfigurationService extends Disposable implements IAgentConfi
 		const existing = this._stateManager.rootState.config;
 		const ownSchema = agentHostCustomizationConfigSchema.toProtocol();
 		const sandboxSchema = sandboxConfigSchema.toProtocol();
-		const copilotCliSchema = copilotCliConfigSchema.toProtocol();
 		const agentMergeSchema = agentMergeRootConfigSchema.toProtocol();
 		const chatMoveSchema = chatMoveRootConfigSchema.toProtocol();
 		const chatProvidersSchema = chatProvidersRootConfigSchema.toProtocol();
@@ -426,14 +421,13 @@ export class AgentConfigurationService extends Disposable implements IAgentConfi
 		this._stateManager.rootState.config = {
 			schema: {
 				type: 'object',
-				properties: { ...existing?.schema.properties, ...ownSchema.properties, ...sandboxSchema.properties, ...copilotCliSchema.properties, ...agentMergeSchema.properties, ...chatMoveSchema.properties, ...chatProvidersSchema.properties, ...automationSchema.properties },
+				properties: { ...existing?.schema.properties, ...ownSchema.properties, ...sandboxSchema.properties, ...agentMergeSchema.properties, ...chatMoveSchema.properties, ...chatProvidersSchema.properties, ...automationSchema.properties },
 			},
 			values: { ...existing?.values, ...this._loadPersistedRootConfig() },
 		};
 		for (const registration of providerConfigurations) {
 			this.registerProviderConfiguration(registration);
 		}
-		this.copilotM365EnabledAtStartup = this.getRootValue(copilotCliConfigSchema, CopilotCliConfigKey.M365Enabled) === true;
 		this._wasChatValuesComplete = this._chatValuesComplete;
 		this._register(this._stateManager.onDidRemoveSession(session => {
 			this._sessionSandboxPolicies.delete(session);
@@ -1400,7 +1394,6 @@ export class AgentConfigurationService extends Disposable implements IAgentConfi
 				...this._loadPersistedPlatformRootConfig(parsed),
 				...agentHostCustomizationConfigSchema.validateOrDefault(parsed, defaults),
 				...sandboxConfigSchema.validateOrDefault(parsed, {}),
-				...copilotCliConfigSchema.validateOrDefault(parsed, {}),
 				...agentMergeRootConfigSchema.validateOrDefault(parsed, {}),
 				...chatMoveRootConfigSchema.validateOrDefault(parsed, {}),
 				...chatProvidersRootConfigSchema.validateOrDefault(parsed, {}),

@@ -8,7 +8,6 @@ import { hostname, userInfo } from 'os';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { untildify } from '../../../../base/common/labels.js';
 import { dirname, isAbsolute, join, parse, resolve } from '../../../../base/common/path.js';
-import type { TelemetryConfig } from '@microsoft/copilot-sdk';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -439,27 +438,6 @@ export class AgentHostOTelService extends Disposable implements IAgentHostOTelSe
 		};
 	}
 
-	async getSdkTelemetryConfig(): Promise<TelemetryConfig | undefined> {
-		if (!this._config.enabled) {
-			return undefined;
-		}
-
-		if (this._config.dbSpanExporter) {
-			await this._ensureStarted();
-			if (!this._receiver) {
-				// Start failed; we already logged. Fall through to pass-through if
-				// the user also has an external endpoint configured.
-				if (!this._config.filePathError && !this._config.otlpEndpoint && this._config.exporterType !== 'console' && !this._config.filePath) {
-					return undefined;
-				}
-			} else {
-				return this._buildLoopbackConfig();
-			}
-		}
-
-		return this._buildPassthroughConfig();
-	}
-
 	async getNativeSdkTelemetryConfig(): Promise<IAgentHostNativeOTelConfig | undefined> {
 		if (!this._config.enabled) {
 			return undefined;
@@ -601,36 +579,12 @@ export class AgentHostOTelService extends Disposable implements IAgentHostOTelSe
 		}
 	}
 
-	private _buildLoopbackConfig(): TelemetryConfig {
-		// In DB mode we always point the SDK at our loopback OTLP/HTTP endpoint
-		// regardless of what the user configured externally — the user's external
-		// sink is fed by our outbound forwarder instead. This guarantees we get a
-		// SQLite mirror of every span the agent emits.
-		return {
-			exporterType: 'otlp-http',
-			otlpEndpoint: this._receiver!.baseUrl,
-			...(this._config.filePathError ? { filePath: '' } : {}),
-			sourceName: this._config.sourceName,
-			captureContent: this._config.captureContent,
-		};
-	}
-
-	private _buildPassthroughConfig(): TelemetryConfig {
-		return {
-			exporterType: this._config.exporterType,
-			otlpEndpoint: this._config.filePathError ? undefined : this._config.otlpEndpoint,
-			filePath: this._config.filePathError ? '' : this._config.filePath,
-			sourceName: this._config.sourceName,
-			captureContent: this._config.captureContent,
-		};
-	}
-
 	private _ensureStarted(): Promise<void> {
 		if (!this._startPromise) {
 			this._startPromise = this._start().catch(err => {
 				this._logService.error('[agentHost.otel] failed to start loopback OTel pipeline', err);
-				// Drop the receiver/store/forwarder so getSdkTelemetryConfig falls back
-				// to pass-through (or undefined) on subsequent calls.
+				// Drop the receiver/store/forwarder so getNativeSdkTelemetryConfig falls
+				// back to the external destinations on subsequent calls.
 				this._receiver = undefined;
 				this._forwarder = undefined;
 			});

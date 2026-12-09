@@ -106,7 +106,6 @@ import { IAgentHostTurnService } from './agentHostTurnService.js';
 import type { IAgentHostCustomizationEnablementService } from './agentHostCustomizationEnablementService.js';
 import './localCommands/localChatCommands.contribution.js';
 import { SessionPermissionManager, type IToolApprovalEvent } from './sessionPermissions.js';
-import { stripProxyErrorMarker, toChatErrorMeta, tryParseForwardedChatError } from './shared/proxyChatError.js';
 import { IAgentHostPeerChatPersistenceService } from './agentHostPeerChatStore.js';
 import { targetForMcpServer, targetForMcpSkill, targetForPlugin } from './shared/customizationEnablementGate.js';
 import { IAgentHostWorktreeIsolation } from './shared/worktreeIsolation.js';
@@ -2824,15 +2823,11 @@ function buildTurnFailure(stage: AgentHostTurnFailureStage, err: unknown): IAgen
 
 function buildTurnFailureError(stage: AgentHostTurnFailureStage, err: unknown): ErrorInfo {
 	const message = getErrorMessage(err);
-	const forwarded = tryParseForwardedChatError(err instanceof Error ? err.message : message);
 	const code = getErrorCode(err);
 	const errorType = code === 'policyResolutionFailed' || code === 'modelSourceUnavailable' ? code
 		: stage === 'modelSelection' ? 'modelSelectionFailed'
 			: stage === 'workingDirectory' ? 'workingDirectoryFailed' : 'sendFailed';
 	const errorCode = code === 'modelSourceUnavailable' ? { errorCode: AhpErrorCodes.ModelSourceUnavailable } : {};
-	if (forwarded) {
-		return { errorType, ...errorCode, message: stripProxyErrorMarker(message), _meta: toChatErrorMeta(forwarded) };
-	}
 	return { errorType, ...errorCode, message };
 }
 

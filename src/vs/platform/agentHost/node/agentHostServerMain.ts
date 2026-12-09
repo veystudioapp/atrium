@@ -45,7 +45,7 @@ import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
 import { CodexAgent } from './codex/codexAgent.js';
 import { CodexSdkPackage } from './codex/codexSdk.js';
 import { createCodexProviderConfiguration } from './codex/codexProviderConfiguration.js';
-import { IAgentSdkDownloader, type IAgentSdkDownloadProgress } from './agentSdkDownloader.js';
+import { applyBundledAgentSdkRoots, IAgentSdkDownloader, type IAgentSdkDownloadProgress } from './agentSdkDownloader.js';
 import { IAgentHostProviderService } from './agentHostProviderService.js';
 import { AgentHostCodexEnabledConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { AgentModelRefreshScheduler, MODEL_REFRESH_INTERVAL_MS } from './agentModelRefreshScheduler.js';
@@ -203,6 +203,12 @@ async function main(): Promise<void> {
 		if (options.codexSdkRoot) {
 			process.env[AgentHostCodexAgentSdkRootEnvVar] = options.codexSdkRoot;
 		}
+		// A built desktop app bundles the Claude and Codex agent SDKs (see
+		// `getBundledAgentSdk` in `build/gulpfile.vscode.ts`). Use them unless
+		// an explicit root is set.
+		if (environmentService.isBuilt) {
+			await applyBundledAgentSdkRoots(environmentService.appRoot, [ClaudeSdkPackage, CodexSdkPackage], logService);
+		}
 	}
 
 	const runtime = await createAgentHostRuntime({
@@ -248,16 +254,13 @@ async function main(): Promise<void> {
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the renderer-side starters; the remote
-		//     server reads the env directly). Claude defaults to on, Codex
-		//     defaults to off.
-		//  2. The SDK being reachable. Claude is a devDependency of this repo
-		//     so the bare-import path in `ClaudeAgentSdkService._loadSdk`
-		//     always succeeds in dev; in built/shipped server installs the
-		//     SDK comes from the CLI flag / env var dev override or a
-		//     `product.agentSdks.claude` entry. Codex is likewise a
-		//     devDependency, so `CodexAgent._resolveSdkRoot` resolves it from
-		//     `node_modules` in dev; built/shipped installs use the env-var
-		//     override or `product.agentSdks.codex`.
+		//     server reads the env directly). Both default to on.
+		//  2. The SDK being reachable. Claude and Codex are devDependencies of
+		//     this repo, so `ClaudeAgentSdkService._loadSdk` and
+		//     `CodexAgent._resolveSdkRoot` resolve them from `node_modules` in
+		//     dev. Built/shipped installs use the CLI flag / env var override,
+		//     the SDKs bundled with a desktop app (applied above as env var
+		//     overrides), or a `product.agentSdks.<id>` entry.
 		if (isAgentEnabled(process.env[AgentHostClaudeAgentEnabledEnvVar], true) && (!environmentService.isBuilt || agentSdkDownloader.isAvailable(ClaudeSdkPackage))) {
 			providerService.registerProvider(instantiationService.createInstance(ClaudeAgent));
 			log('ClaudeAgent registered');
@@ -268,7 +271,7 @@ async function main(): Promise<void> {
 				if (codexRegistered) {
 					return;
 				}
-				const enabledByEnv = isAgentEnabled(process.env[AgentHostCodexAgentEnabledEnvVar], false);
+				const enabledByEnv = isAgentEnabled(process.env[AgentHostCodexAgentEnabledEnvVar], true);
 				const enabledByRootConfig = agentConfigurationService.getRootValue(platformRootSchema, AgentHostCodexEnabledConfigKey) === true;
 				if (enabledByEnv || enabledByRootConfig) {
 					codexRegistered = true;

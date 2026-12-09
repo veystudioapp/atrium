@@ -51,8 +51,8 @@ export interface IAgentHostFilterEntry {
 	readonly status: AgentHostFilterConnectionStatus;
 	/**
 	 * Whether the entry offers a manual connect/disconnect affordance. `false`
-	 * for hosts that are connected implicitly (a cloud sandbox connects when
-	 * one of its sessions is opened), where a connect button would be a
+	 * for hosts that are connected implicitly (e.g. when one of their
+	 * sessions is opened), where a connect button would be a
 	 * control over nothing.
 	 */
 	readonly connectable: boolean;

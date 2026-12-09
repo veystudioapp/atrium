@@ -32,14 +32,12 @@ import { requiresCopilotAgentHost, IManagedSettingsService } from '../../../../.
 import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { IChatEntitlementService } from '../../../../../services/chat/common/chatEntitlementService.js';
 import { IAgentSdkSetupService } from '../../../../../services/agentHost/browser/agentSdkSetupService.js';
-import { IChatSessionsService, SessionType } from '../../../common/chatSessionsService.js';
-import { getChatSessionTelemetryContext } from '../../../common/chatService/chatServiceTelemetry.js';
+import { IChatSessionsService } from '../../../common/chatSessionsService.js';
 import { ILanguageModelsService } from '../../../common/languageModels.js';
 import { AgentSessionProviders, AgentSessionTarget, getAgentSessionProvider, getAgentSessionProviderDescription, getAgentSessionProviderIcon, getAgentSessionProviderName, isFirstPartyAgentSessionProvider } from '../../agentSessions/agentSessions.js';
 import { getSessionTypeAvailability, getSessionTypePickerAvailability, getSessionTypeUnavailableDescription, getSessionTypeUnavailableHover, SessionTypeAvailability } from '../../agentSessions/sessionTypeAvailability.js';
 import { hasAgentSdkSetupForSessionType } from '../../agentSessions/agentHost/agentHostSdkSetupNotification.js';
-import { ChatConfiguration, CopilotHarnessIntroductionMode, getCopilotHarnessIntroductionMode, getDefaultNewChatSessionType, isVisibleEditorChatSessionType, recordUserSelectedSessionType } from '../../../common/constants.js';
-import { IChatHarnessSwitchFeedbackSurveyService } from '../../feedbackSurvey/chatHarnessSwitchFeedbackSurveyService.js';
+import { getDefaultNewChatSessionType, isVisibleEditorChatSessionType, recordUserSelectedSessionType } from '../../../common/constants.js';
 import { ChatInputPickerActionViewItem, IChatInputPickerOptions } from './chatInputPickerActionItem.js';
 import { ISessionTypePickerDelegate } from '../../chat.js';
 import { IActionProvider } from '../../../../../../base/browser/ui/dropdown/dropdown.js';
@@ -55,50 +53,6 @@ export interface ISessionTypeItem {
 
 const firstPartyCategory = { label: localize('chat.sessionTarget.category.agent', "Agent Types"), order: 1 };
 const otherCategory = { label: localize('chat.sessionTarget.category.other', "Other"), order: 2 };
-
-type CopilotHarnessTargetCategory = 'copilot' | 'local' | 'claude' | 'codex' | 'cloud' | 'other';
-
-type CopilotHarnessTargetChangedEvent = {
-	mode: CopilotHarnessIntroductionMode;
-	fromHarness: CopilotHarnessTargetCategory;
-	toHarness: CopilotHarnessTargetCategory;
-	surface: 'sidebar' | 'editor';
-	chatSessionId: string | undefined;
-	sessionType: string | undefined;
-	harness: string | undefined;
-};
-
-type CopilotHarnessTargetChangedClassification = {
-	mode: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The effective Copilot harness introduction experiment mode when the target changed.' };
-	fromHarness: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The categorized harness selected before the change.' };
-	toHarness: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The categorized harness selected after the change.' };
-	surface: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether the harness picker was in the sidebar or editor.' };
-	chatSessionId: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The random identifier of the chat session represented by the picker, when available.' };
-	sessionType: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The telemetry-safe chat session type represented by the picker, when available.' };
-	harness: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The underlying Agent Host harness represented by the picker, when applicable.' };
-	owner: 'justschen';
-	comment: 'Tracks explicit switches into or away from the Copilot harness for the introduction experiment.';
-};
-
-function getCopilotHarnessTargetCategory(target: AgentSessionTarget, chatSessionsService: IChatSessionsService): CopilotHarnessTargetCategory {
-	const provider = chatSessionsService.getChatSessionContribution(target)?.agentHostProviderId;
-	if (target === AgentSessionProviders.AgentHostCopilot || target === AgentSessionProviders.Background || provider === SessionType.CopilotCLI || provider === 'copilot') {
-		return 'copilot';
-	}
-	if (target === AgentSessionProviders.Local) {
-		return 'local';
-	}
-	if (target === AgentSessionProviders.AgentHostClaude || provider === 'claude') {
-		return 'claude';
-	}
-	if (target === AgentSessionProviders.Codex || target === AgentSessionProviders.AgentHostCodex || provider === 'codex') {
-		return 'codex';
-	}
-	if (target === AgentSessionProviders.Cloud) {
-		return 'cloud';
-	}
-	return 'other';
-}
 
 export function createSessionTypePickerAction(
 	action: IAction,
@@ -175,7 +129,7 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 		protected readonly chatSessionPosition: 'sidebar' | 'editor',
 		protected readonly delegate: ISessionTypePickerDelegate,
 		pickerOptions: IChatInputPickerOptions,
-		private readonly inputUri: URI,
+		_inputUri: URI,
 		@IActionWidgetService actionWidgetService: IActionWidgetService,
 		@IKeybindingService protected readonly keybindingService: IKeybindingService,
 		@IContextKeyService contextKeyService: IContextKeyService,
@@ -190,7 +144,6 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 		@IAgentHostEnablementService private readonly agentHostEnablementService: IAgentHostEnablementService,
 		@IAgentSdkSetupService protected readonly agentSdkSetupService: IAgentSdkSetupService,
-		@IChatHarnessSwitchFeedbackSurveyService private readonly harnessSwitchFeedbackSurveyService: IChatHarnessSwitchFeedbackSurveyService,
 		@IManagedSettingsService private readonly managedSettingsService: IManagedSettingsService,
 		@ILocalChatAvailabilityService private readonly localChatAvailabilityService: ILocalChatAvailabilityService,
 	) {
@@ -263,23 +216,10 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 			}
 		}));
 
-		this._register(this.configurationService.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration(ChatConfiguration.EditorPreferCopilotHarness) ||
-				e.affectsConfiguration(ChatConfiguration.DefaultToCopilotHarness) ||
-				e.affectsConfiguration(ChatConfiguration.TemporaryDefaultToLocalHarness) ||
-				e.affectsConfiguration(ChatConfiguration.EditorLocalAgentEnabled)) {
-				this._updateAgentSessionItems();
-				if (this.element) {
-					this.renderLabel(this.element);
-				}
-			}
-		}));
-
-		// The managed sandbox floor is delivered by managed settings, not configuration, and a feature hides local chats
-		// without changing the configuration, so they need their own subscription to keep the visible harness list in sync.
+		// Local chat stands in for the agent-host harnesses only while the agent host is disabled, so keep the visible
+		// harness list in sync with it.
 		this._register(autorun(reader => {
-			this.agentHostEnablementService.managedSandboxEnforced.read(reader);
-			this.localChatAvailabilityService.hidden.read(reader);
+			this.agentHostEnablementService.enabled.read(reader);
 			this._updateAgentSessionItems();
 			if (this.element) {
 				this.renderLabel(this.element);
@@ -319,10 +259,6 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 	}
 
 	protected _run(sessionTypeItem: ISessionTypeItem): void {
-		const previousTarget = this._getSelectedSessionType() ?? this._getDefaultSessionType();
-		this._reportCopilotHarnessTargetChanged(sessionTypeItem.type);
-		this._promptForCopilotToLocalSwitch(previousTarget, sessionTypeItem.type);
-
 		if (!this._isSessionsWindow) {
 			recordUserSelectedSessionType(this.storageService, this.configurationService, this.chatSessionsService, this.workspaceContextService.getWorkspace(), sessionTypeItem.type, this.agentHostEnablementService.enabled.get(), this.localChatAvailabilityService.hidden.get());
 		}
@@ -337,40 +273,6 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 		if (this.element) {
 			this.renderLabel(this.element);
 		}
-	}
-
-	protected _reportCopilotHarnessTargetChanged(target: AgentSessionTarget): void {
-		const previousTarget = this._getSelectedSessionType() ?? this._getDefaultSessionType();
-		const fromHarness = getCopilotHarnessTargetCategory(previousTarget, this.chatSessionsService);
-		const toHarness = getCopilotHarnessTargetCategory(target, this.chatSessionsService);
-		if (previousTarget !== target && (fromHarness === 'copilot' || toHarness === 'copilot')) {
-			const sessionResource = this.delegate.getSessionResource?.();
-			const session = sessionResource ? getChatSessionTelemetryContext(sessionResource) : { chatSessionId: undefined, sessionType: undefined, harness: undefined };
-			const mode = getCopilotHarnessIntroductionMode(this.configurationService);
-			this.telemetryService.publicLog2<CopilotHarnessTargetChangedEvent, CopilotHarnessTargetChangedClassification>('copilotHarnessTargetChanged', {
-				mode,
-				fromHarness,
-				toHarness,
-				surface: this.chatSessionPosition,
-				...session,
-			});
-		}
-	}
-
-	protected _promptForCopilotToLocalSwitch(previousTarget: AgentSessionTarget, target: AgentSessionTarget): void {
-		if (previousTarget === target
-			|| getCopilotHarnessTargetCategory(previousTarget, this.chatSessionsService) !== 'copilot'
-			|| getCopilotHarnessTargetCategory(target, this.chatSessionsService) !== 'local') {
-			return;
-		}
-
-		const sessionResource = this.delegate.getSessionResource?.();
-		const session = sessionResource ? getChatSessionTelemetryContext(sessionResource) : { chatSessionId: undefined, sessionType: undefined, harness: undefined };
-		this.harnessSwitchFeedbackSurveyService.prompt(this.inputUri, {
-			mode: getCopilotHarnessIntroductionMode(this.configurationService),
-			surface: this.chatSessionPosition,
-			...session,
-		});
 	}
 
 	protected _getSelectedSessionType(): AgentSessionTarget | undefined {
@@ -438,9 +340,7 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 		// Filter out hidden items based on settings
 		const agentSessionItems = allAgentSessionItems.filter(item => this._isVisible(item.type));
 
-		// When the experimental "local agent host as default" setting is
-		// enabled, hoist the agent-host item to the front of the picker so it
-		// is the default selection.
+		// Hoist the default harness to the front of the picker.
 		const defaultType = this._getDefaultSessionType();
 		if (defaultType !== AgentSessionProviders.Local) {
 			const index = agentSessionItems.findIndex(item => item.type === defaultType);
@@ -455,8 +355,8 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 
 	/**
 	 * The default session type for the picker when no session is yet active.
-	 * Defaults to Agent Host Copilot when the agent host is enabled, otherwise
-	 * {@link AgentSessionProviders.Local}.
+	 * Defaults to the Claude agent-host harness (falling back to Codex) when the
+	 * agent host is enabled, otherwise {@link AgentSessionProviders.Local}.
 	 */
 	protected _getDefaultSessionType(): AgentSessionTarget {
 		return getDefaultNewChatSessionType(this.configurationService, this.chatSessionsService, this.storageService, this.workspaceContextService.getWorkspace(), this.agentHostEnablementService.enabled.get(), { localChatHidden: this.localChatAvailabilityService.hidden.get() }, this.agentHostEnablementService.managedSandboxEnforced.get(), requiresCopilotAgentHost(this.managedSettingsService, this.configurationService)) as AgentSessionTarget;

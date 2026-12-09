@@ -30,12 +30,6 @@ export const testIds = [
 	'smoke-wsl-basic-pac-proxy',
 	'smoke-browser-chromium',
 	'smoke-remote',
-	'copilot-unit',
-	'copilot-simulation',
-	'copilot-prompt',
-	'copilot-extension',
-	'copilot-completions-core',
-	'copilot-sanity',
 ] as const;
 
 function required(env: NodeJS.ProcessEnv, name: string): string {

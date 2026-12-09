@@ -236,42 +236,6 @@
             }
         },
         {
-            "key": "chat.agentHost.customTerminalTool.enabled",
-            "name": "ChatAgentHostCustomTerminalTool",
-            "category": "InteractiveSession",
-            "minimumVersion": "1.137",
-            "localization": {
-                "description": {
-                    "key": "chat.agentHost.customTerminalTool.enabled.policy",
-                    "value": "Enable the Agent Host custom terminal tool override for Copilot SDK sessions."
-                }
-            },
-            "type": "boolean",
-            "default": false,
-            "included": true,
-            "agentHost": {
-                "status": "enforced"
-            }
-        },
-        {
-            "key": "chat.agentHost.githubEnvironments.enabled",
-            "name": "ChatAgentHostGitHubEnvironments",
-            "category": "InteractiveSession",
-            "minimumVersion": "1.144",
-            "localization": {
-                "description": {
-                    "key": "githubEnvironments.enabled.policy",
-                    "value": "Controls whether this machine can be shared as a GitHub environment and connect to other shared machines through Mission Control."
-                }
-            },
-            "type": "boolean",
-            "default": true,
-            "included": true,
-            "agentHost": {
-                "status": "enforced"
-            }
-        },
-        {
             "key": "chat.agentHost.otel.captureContent",
             "name": "CopilotOtelCaptureContent",
             "category": "InteractiveSession",
@@ -542,24 +506,6 @@
             }
         },
         {
-            "key": "chat.copilotCliCommand.enabled",
-            "name": "CopilotCliCommand",
-            "category": "InteractiveSession",
-            "minimumVersion": "1.143",
-            "localization": {
-                "description": {
-                    "key": "chat.copilotCliCommand.enabled.policy",
-                    "value": "Controls whether VS Code provides the copilot command for GitHub Copilot CLI. When disabled, VS Code setup on Windows and the Linux DEB and RPM packages don't add the command to PATH and remove the entry they added, VS Code doesn't install GitHub Copilot CLI, and integrated terminals don't include the command. A GitHub Copilot CLI that was installed separately isn't affected."
-                }
-            },
-            "type": "boolean",
-            "default": true,
-            "included": true,
-            "agentHost": {
-                "status": "enforced"
-            }
-        },
-        {
             "key": "chat.customizations.copilotConnectors.enabled",
             "name": "ChatCopilotConnectors",
             "category": "InteractiveSession",
@@ -647,24 +593,6 @@
             },
             "type": "string",
             "default": "",
-            "included": true,
-            "agentHost": {
-                "status": "enforced"
-            }
-        },
-        {
-            "key": "chat.editor.preferCopilotHarness",
-            "name": "ChatEditorPreferCopilotHarness",
-            "category": "InteractiveSession",
-            "minimumVersion": "1.134",
-            "localization": {
-                "description": {
-                    "key": "chat.editor.preferCopilotHarness.policy",
-                    "value": "Configure whether VS Code uses the Agent Host Copilot SDK instead of the local harness for new editor chat sessions."
-                }
-            },
-            "type": "boolean",
-            "default": true,
             "included": true,
             "agentHost": {
                 "status": "enforced"
@@ -873,42 +801,6 @@
             "included": false,
             "agentHost": {
                 "status": "partial"
-            }
-        },
-        {
-            "key": "chat.sessionSync.enabled",
-            "name": "CopilotSessionSync",
-            "category": "InteractiveSession",
-            "minimumVersion": "1.121",
-            "localization": {
-                "description": {
-                    "key": "chat.sessionSync.enabled.policy",
-                    "value": "Enable session sync to GitHub.com for cross-device Copilot session history. When disabled by organization policy, session data is kept local only."
-                }
-            },
-            "type": "boolean",
-            "default": false,
-            "included": true,
-            "agentHost": {
-                "status": "enforced"
-            }
-        },
-        {
-            "key": "chat.temporaryDefaultToLocalHarness",
-            "name": "ChatTemporaryDefaultToLocalHarness",
-            "category": "InteractiveSession",
-            "minimumVersion": "1.142",
-            "localization": {
-                "description": {
-                    "key": "chat.temporaryDefaultToLocalHarness.policy",
-                    "value": "Temporarily keeps Local available and prevents automatic selection of the Copilot harness, overriding rollout settings and managed sandbox and permission routing. Local does not enforce runtime-only sandbox and permission settings."
-                }
-            },
-            "type": "boolean",
-            "default": false,
-            "included": false,
-            "agentHost": {
-                "status": "enforced"
             }
         },
         {

@@ -14,7 +14,6 @@ export const AGENT_HOST_CLIENT_CONNECTION_HISTORY_RETENTION = 30_000 * 10;
 
 /** The ways other devices connect when this computer is shared through Remote Connections. */
 const remoteDeviceConnectionKinds: ReadonlySet<AgentHostClientConnectionKind> = new Set([
-	AgentHostClientConnectionKind.MissionControl,
 	AgentHostClientConnectionKind.DevTunnel,
 ]);
 
@@ -69,7 +68,7 @@ export interface IAgentHostClientConnectionService {
 	/** Fires with {@link getRemoteDeviceCount} when it changes. */
 	readonly onDidChangeRemoteDeviceCount: Event<number>;
 	/**
-	 * The number of other devices connected through a GitHub environment or a Dev Tunnel. Clients that report the same
+	 * The number of other devices connected through a Dev Tunnel. Clients that report the same
 	 * machine count once; other clients count once each.
 	 */
 	getRemoteDeviceCount(): number;

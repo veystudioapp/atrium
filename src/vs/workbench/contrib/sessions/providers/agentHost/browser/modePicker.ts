@@ -27,7 +27,7 @@ import { AICustomizationManagementSection } from '../../../../chat/common/aiCust
 import type { ISession } from '../../../../../services/sessions/common/session.js';
 import type { ISessionChatSource } from '../../../../../services/sessions/browser/sessionHost.js';
 import { reportNewChatPickerClosed } from '../../../browser/newChatPickerTelemetry.js';
-import { CopilotCLISessionType } from '../../agentHost/browser/baseAgentHostSessionsProvider.js';
+import { CopilotCLISessionType } from './baseAgentHostSessionsProvider.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';

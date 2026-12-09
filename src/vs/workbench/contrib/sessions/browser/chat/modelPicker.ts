@@ -23,8 +23,6 @@ import { ChatPetAchievementIds, didExplicitlySwitchChatPetModel } from '../../..
 import { IChatPetService } from '../../../chat/browser/chatPetService.js';
 import { IChatEntitlementService } from '../../../../services/chat/common/chatEntitlementService.js';
 import { getAgentHostProviderForTelemetry, IChatSessionsService } from '../../../chat/common/chatSessionsService.js';
-import { IAgentHostService } from '../../../../../platform/agentHost/common/agentService.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../common/agentHostSessionsProvider.js';
 import { Menus } from '../menus.js';
 import { IsPhoneLayoutContext, SessionUsesCombinedConfigPickerContext } from '../../common/contextkeys.js';
 import { ISessionHost } from '../../../../services/sessions/browser/sessionHost.js';
@@ -61,7 +59,6 @@ export class ModelPicker extends Disposable {
 		@ISessionModelSelection private readonly _selectionModel: ISessionModelSelection,
 		@IChatPetService private readonly _chatPetService: IChatPetService,
 		@IChatSessionsService private readonly _chatSessionsService: IChatSessionsService,
-		@IAgentHostService private readonly _agentHostService: IAgentHostService,
 		@IChatPhoneInputPresenter phonePresenter: IChatPhoneInputPresenter,
 	) {
 		super();
@@ -120,9 +117,6 @@ export class ModelPicker extends Disposable {
 				const state = this._selectionModel.state.get();
 				return (state.currentModel ?? state.models[0])?.metadata.targetChatSessionType;
 			},
-			// On-device models are offered only by the local Agent Host.
-			getLocalModelConnection: () => !this._selectionModel.state.get().agentModelPreferences?.required
-				&& this._sessionHost.session.get()?.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? this._agentHostService : undefined,
 			getPresentationOptions: () => ({
 				...this._selectionModel.state.get().options,
 				showModelIcon: true,

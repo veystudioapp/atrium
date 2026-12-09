@@ -87,7 +87,7 @@ export type RemoteAgentHostConnectionCustomizationFactory = (address: string) =>
 export const IRemoteAgentHostConnectionCustomizationService = createDecorator<IRemoteAgentHostConnectionCustomizationService>('remoteAgentHostConnectionCustomizationService');
 
 /**
- * Registry that lets a host-kind contribution (e.g. cloud sandbox) inject per-connection behavior
+ * Registry that lets a host-kind contribution inject per-connection behavior
  * into the generic remote-agent-host contribution, keyed by an address matcher. Inversion of
  * control: the generic contribution *consults* this registry, the specific contribution *populates*
  * it — so no host-specific dependency leaks into the shared code path.

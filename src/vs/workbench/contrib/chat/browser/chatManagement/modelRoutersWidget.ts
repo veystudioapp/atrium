@@ -27,7 +27,6 @@ import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
 import { ModelRouterSkillName } from '../../../../../platform/agentHost/common/modelRouterConfig.js';
 import { ModelRouterSwitching } from '../../../../../platform/agentHost/common/modelRouter.js';
-import { COPILOT_CLI_AGENT_PROVIDER_ID } from '../../../../../platform/agentHost/common/agent.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -38,7 +37,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { defaultButtonStyles, getInputBoxStyle } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { settingsTextInputBorder } from '../../../preferences/common/settingsEditorColorRegistry.js';
-import { startCopilotChatWithPrompt } from '../agentSessions/copilotChatPrompt.js';
+import { startAgentChatWithPrompt } from '../agentSessions/agentChatPrompt.js';
 import { IChatWidgetService } from '../chat.js';
 import { getRouteSettingsLabel } from '../widget/input/modelPicker/modelPickerRouterDetails.js';
 import { ModelRouterForm } from './modelRouterForm.js';
@@ -613,8 +612,7 @@ export class ModelRoutersWidget extends Disposable {
 	/** Starts a chat with the model router skill, followed by `request` when there is one. */
 	private async runModelRouterSkill(request: string): Promise<void> {
 		if (await this.host.beforeNavigate()) {
-			// The routers are this window's own Copilot agent's, whichever agent the session that is showing has.
-			await startCopilotChatWithPrompt(`/${ModelRouterSkillName} ${request}`, !!this.environmentService.isSessionsWindow, this.commandService, this.chatWidgetService, COPILOT_CLI_AGENT_PROVIDER_ID);
+			await startAgentChatWithPrompt(`/${ModelRouterSkillName} ${request}`, !!this.environmentService.isSessionsWindow, this.commandService, this.chatWidgetService);
 		}
 	}
 

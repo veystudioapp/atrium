@@ -11,7 +11,7 @@ import { COPILOT_HYDRA_FUSION_MAX_MODEL_ID, isCopilotHydraFusionModelId } from '
 import { SessionConfigKey } from '../common/sessionConfigKeys.js';
 import type { SessionConfigState, URI as ProtocolURI, ModelSelection } from '../common/state/sessionState.js';
 import { URI } from '../../../base/common/uri.js';
-import { refineModelSelectionKindForLocalModels, type AgentHostModelSelectionKind, type AgentHostModelTelemetryKind } from './agentHostTelemetryReporter.js';
+import { type AgentHostModelSelectionKind, type AgentHostModelTelemetryKind } from './agentHostTelemetryReporter.js';
 import { getCodexAccountTelemetryData } from './codex/codexAccountTelemetry.js';
 
 export interface IAgentHostTurnTelemetryContext {
@@ -63,8 +63,7 @@ export function getTurnTelemetryContext(agent: IAgent, chat: ProtocolURI, contex
 	const effectiveSelection = selection ?? agent.chats.getModel?.(URI.parse(chat), context);
 	const effectiveModelId = effectiveSelection?.id;
 	const autoTier = agent.id === COPILOT_CLI_AGENT_PROVIDER_ID && effectiveModelId === 'auto' ? getSelectedAutoTier(effectiveSelection) : undefined;
-	const models = agent.models.get();
-	const modelSelectionKind = refineModelSelectionKindForLocalModels(getModelSelectionKind(agent.id, modelId, effectiveModelId, autoTier), models.find(model => model.id === effectiveModelId), models);
+	const modelSelectionKind = getModelSelectionKind(agent.id, modelId, effectiveModelId, autoTier);
 	const modelContext = effectiveModelId === undefined || (modelId === undefined && effectiveModelId === 'auto')
 		? { model: undefined, modelTelemetryKind: undefined }
 		: getModelTelemetryContext(agent, effectiveModelId);

@@ -82,7 +82,7 @@ import { skillIcon } from './aiCustomizationIcons.js';
 import { ChatModelsWidget } from '../chatManagement/chatModelsWidget.js';
 import { IChatWidgetService } from '../chat.js';
 import { IChatService } from '../../common/chatService/chatService.js';
-import { startCopilotChatWithPrompt } from '../agentSessions/copilotChatPrompt.js';
+import { startAgentChatWithPrompt } from '../agentSessions/agentChatPrompt.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { PromptsType, Target } from '../../common/promptSyntax/promptTypes.js';
 import { CustomizationMigration, CustomizationMigrationCandidate, CustomizationMigrationType, FileCustomizationMigrationFailureReason, getCustomizationMigrationTargetType, getMcpServerCustomizationMigrationCandidateKey, GuidanceCustomizationMigration, ICustomizationMigrationService, IMcpServerCustomizationMigrationCandidate, IMcpServerCustomizationMigrationExclusion, IMcpServerCustomizationMigrationResult, IPluginMarketplaceCustomizationMigrationCandidate, IPluginMarketplaceCustomizationMigrationResult, isFileCustomizationMigrationCandidate, isMcpServerCustomizationMigrationCandidate, isPluginMarketplaceCustomizationMigrationCandidate, MigratableConfiguration } from '../../common/promptSyntax/service/customizationMigrationService.js';
@@ -1175,7 +1175,7 @@ export class AICustomizationManagementEditor extends EditorPane {
 	}
 
 	private runMarketplacePrompt(prompt: string): Promise<void> {
-		return startCopilotChatWithPrompt(prompt, this.workspaceService.isSessionsWindow, this.commandService, this.chatWidgetService);
+		return startAgentChatWithPrompt(prompt, this.workspaceService.isSessionsWindow, this.commandService, this.chatWidgetService);
 	}
 
 	public createCanvas(): Promise<void> {

@@ -31,7 +31,6 @@ import { isDefined } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IChatOpenDiagnosticsService } from '../../common/chatOpenDiagnosticsService.js';
 import { ChatPerfMark, clearChatMarks, markChat } from '../../common/chatPerf.js';
-import { CloudSandboxSessionTrace } from '../../common/cloudSandboxSessionTrace.js';
 import { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { OffsetRange } from '../../../../../editor/common/core/ranges/offsetRange.js';
@@ -766,10 +765,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		super();
 		this.requestParser = instantiationService.createInstance(ChatRequestParser);
 		this._persistentContentHeight = viewOptions.persistentContentHeight ?? 0;
-		this.policyRequiresAgentHost = observableFromEvent(this, Event.any(
-			managedSettingsService.onDidChangeManagedSettings,
-			Event.filter(configurationService.onDidChangeConfiguration, event => event.affectsConfiguration(ChatConfiguration.TemporaryDefaultToLocalHarness)),
-		), () => requiresCopilotAgentHost(managedSettingsService, configurationService));
+		this.policyRequiresAgentHost = observableFromEvent(this, managedSettingsService.onDidChangeManagedSettings, () => requiresCopilotAgentHost(managedSettingsService, configurationService));
 
 		this.readOnlyBanner = viewOptions.isSessionsWindow ? undefined : this._register(instantiationService.createInstance(ChatReadOnlyBanner));
 		this.readOnlyBannerMessage = viewOptions.readOnlyBannerAtTop
@@ -1681,7 +1677,6 @@ export class ChatWidget extends Disposable implements IChatWidget {
 			if (this._pendingFirstRenderSessionResource && this.viewModel && isEqual(this.viewModel.sessionResource, this._pendingFirstRenderSessionResource)) {
 				this._pendingFirstRenderSessionResource = undefined;
 				this.logService.trace(`ChatWidget#firstRender: session=${this.viewModel.sessionResource.toString()} items=${items.length}`);
-				CloudSandboxSessionTrace.get(this.viewModel.model)?.record('firstRender', { items: items.length });
 				this.chatOpenDiagnosticsService.mark(this.viewModel.sessionResource, 'firstRender');
 			}
 
@@ -3599,7 +3594,6 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		}
 		this.viewModelDisposables.add(this.autoMigratePolicySession(model, archived));
 
-		CloudSandboxSessionTrace.get(model)?.record('widgetBound');
 		this.chatOpenDiagnosticsService.mark(model.sessionResource, 'modelAttached');
 		// Armed only once the list is bound, so a render triggered while the
 		// outgoing model was torn down cannot consume it.

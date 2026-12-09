@@ -12,14 +12,10 @@ import { ActionType } from '../../../../platform/agentHost/common/state/sessionA
 import { ROOT_STATE_URI } from '../../../../platform/agentHost/common/state/sessionState.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { ICodexAccountService } from './codexAccountService.js';
-
-/** The Copilot sign-in flow, shared with `AgentHostSignedOutModelsNotification`. */
-const CHAT_SETUP_COMMAND_ID = 'workbench.action.chat.triggerSetup';
 
 export const IAgentSdkSetupService = createDecorator<IAgentSdkSetupService>('agentSdkSetupService');
 
@@ -38,7 +34,6 @@ type AgentSdkSetupFunnelStep =
 	| AgentSdkSetupState
 	| 'downloadClicked'
 	| 'docsClicked'
-	| 'gitHubSignInClicked'
 	| 'signInClicked'
 	| 'reloadClicked';
 
@@ -49,7 +44,7 @@ interface IAgentSdkSetupFunnelEvent {
 
 type AgentSdkSetupFunnelClassification = {
 	agent: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The agent whose setup this step belongs to, e.g. claude or codex.' };
-	step: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Which step of the agent SDK setup funnel was reached (downloadOffered, downloadClicked, noAccount, docsClicked, gitHubSignInClicked, signInClicked, reloadClicked, resolved).' };
+	step: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Which step of the agent SDK setup funnel was reached (downloadOffered, downloadClicked, noAccount, docsClicked, signInClicked, reloadClicked, resolved).' };
 	owner: 'TylerLeonhardt';
 	comment: 'Tracks how far a signed-out user gets through setting up their own Claude or Codex account.';
 };
@@ -72,9 +67,6 @@ export interface IAgentSdkSetupService {
 	 * the only signal there is that a `claude login` in a terminal finished.
 	 */
 	requestReload(agent: string): void;
-
-	/** Start GitHub sign-in, which reaches every agent's models through our proxy. */
-	signInToGitHub(agent: string): void;
 
 	/** Start `agent`'s own sign-in flow, if it declared one. */
 	signIn(agent: string): void;
@@ -117,13 +109,12 @@ class AgentSdkSetupService extends Disposable implements IAgentSdkSetupService {
 		@ITelemetryService private readonly _telemetryService: ITelemetryService,
 		@ILogService private readonly _logService: ILogService,
 		@IOpenerService private readonly _openerService: IOpenerService,
-		@ICommandService private readonly _commandService: ICommandService,
 		@ICodexAccountService private readonly _codexAccountService: ICodexAccountService,
 	) {
 		super();
 		// `rootState` is a getter over a protocol client the host replaces on every
 		// restart and reconnect, so one subscription taken here would go quietly
-		// stale — re-bind, as the banner and the Copilot notification both do.
+		// stale — re-bind, as the banner does.
 		const rootStateListeners = this._register(new DisposableStore());
 		const bindRootState = () => {
 			rootStateListeners.clear();
@@ -159,13 +150,6 @@ class AgentSdkSetupService extends Disposable implements IAgentSdkSetupService {
 		// Deliberately not a pending request: that set gates the download offer, and
 		// a reload happens in a state where there is nothing to offer.
 		this._dispatchRequest(AGENT_SDK_SETUP_RELOAD_REQUEST_KEY, agent);
-	}
-
-	signInToGitHub(agent: string): void {
-		// A thin wrapper over the ordinary Copilot sign-in, taking the agent id only
-		// to attribute the click — which is the funnel's most telling drop.
-		this._reportStep(agent, 'gitHubSignInClicked');
-		void this._commandService.executeCommand(CHAT_SETUP_COMMAND_ID);
 	}
 
 	signIn(agent: string): void {

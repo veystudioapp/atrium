@@ -14,7 +14,6 @@ import Severity from '../../../../../../base/common/severity.js';
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
 import { isNewerAgentHostBuildAvailable, readAgentHostBuild, readAgentHostUpgradeMethod } from '../../../../../../platform/agentHost/common/meta/agentHostUpgradeMeta.js';
 import { IRemoteAgentHostEntry, IRemoteAgentHostService, IRemoteAgentHostSSHConnection, removeWebSocketRemoteAgentHostEntry, RemoteAgentHostConnectionStatus, RemoteAgentHostEntryType } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
-import { IRemoteGitHubEnvironmentSharingService } from '../../../../../../platform/agentHost/common/missionControlEnvironment.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { TUNNEL_ADDRESS_PREFIX } from '../../../../../../platform/agentHost/common/tunnelAgentHost.js';
 import { IRemoteAgentHostLocationPreferenceService, RemoteAgentHostLocationPreference } from '../../../../../../platform/agentHost/common/remoteAgentHostLocationPreference.js';
@@ -433,9 +432,9 @@ export function usesSSHConfigFile(preferenceKey: string, isWebPlatform: boolean 
  *
  * SSH hosts copy their `~/.ssh/config` alias or `[user@]host[:port]`, which
  * the Connect via SSH picker accepts. Manually added WebSocket
- * hosts copy the address entered in Add Remote Agent Host. Tunnels, WSL
- * distributions, and GitHub Environments are discovered through the signed-in
- * account or this computer, so their internal identifiers are not offered.
+ * hosts copy the address entered in Add Remote Agent Host. Tunnels and WSL
+ * distributions are discovered through the signed-in account or this
+ * computer, so their internal identifiers are not offered.
  */
 export function getCopyableRemoteAddress(entry: IRemoteAgentHostEntry | undefined): string | undefined {
 	const connection = entry?.connection;
@@ -465,7 +464,7 @@ export interface IBuildRemoteHostOptionItemsOptions {
 	 * {@link supportsRemoteAgentHostLocationPreference}), when it differs
 	 * from {@link address} - e.g. an SSH host's `ssh:<alias>` key versus its
 	 * live forwarded address. Defaults to {@link address} for hosts with no
-	 * separate stable identity (tunnels, WSL, cloud sandbox).
+	 * separate stable identity (tunnels, WSL).
 	 */
 	readonly preferenceKey?: string;
 	readonly isConnected: boolean;
@@ -625,7 +624,6 @@ export async function showRemoteHostOptions(accessor: ServicesAccessor, provider
 	const configurationService = accessor.get(IConfigurationService);
 	const sshService = accessor.get(ISSHRemoteAgentHostService);
 	const editorService = accessor.get(IEditorService);
-	const remoteSharing = accessor.get(IRemoteGitHubEnvironmentSharingService);
 	// IRemoteAgentHostLocationPreferenceService is only registered on
 	// desktop (see sessions.desktop.main.ts) - the web tunnel service does
 	// not honor a preference at all, so avoid resolving an unregistered
@@ -639,7 +637,7 @@ export async function showRemoteHostOptions(accessor: ServicesAccessor, provider
 	const upgradeMethod = getRemoteHostUpgradeMethod(status, remoteAgentHostService.getConnection(address), productService);
 	// Distinct from `address` for SSH hosts, whose live address is a
 	// forwarded local endpoint - falls back to `address` for hosts with no
-	// separate stable identity (tunnels, WSL, cloud sandbox).
+	// separate stable identity (tunnels, WSL).
 	const preferenceKey = provider.remoteLocationPreferenceKey ?? address;
 
 	// SSH entries are keyed by their stable preference key, not the forwarded live address.
@@ -688,9 +686,7 @@ export async function showRemoteHostOptions(accessor: ServicesAccessor, provider
 			if (result.id === 'reconnect') {
 				await reconnectRemoteHost(provider, remoteAgentHostService);
 			} else if (result.id === 'disconnect') {
-				if (await remoteSharing.confirmDisconnect(address, provider.label)) {
-					await provider.disconnect?.();
-				}
+				await provider.disconnect?.();
 			} else {
 				await removeRemoteHost(provider, remoteAgentHostService, configurationService);
 			}

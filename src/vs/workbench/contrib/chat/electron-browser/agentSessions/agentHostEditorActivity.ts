@@ -29,7 +29,6 @@ export const IAgentHostEditorActivityService = createDecorator<IAgentHostEditorA
 export interface IAgentHostEditorActivityService {
 	readonly _serviceBrand: undefined;
 	readonly state: IObservable<IAgentHostEditorState | undefined>;
-	recordCopilotHarnessIntroductionShown(): Promise<void>;
 }
 
 /** Publishes activity only for requests submitted by this editor, not shared catalog appearances. */
@@ -93,10 +92,6 @@ export class AgentHostEditorActivity extends Disposable implements IAgentHostEdi
 			id: 'chat.agentHostEditorActivity',
 			label: localize('savingAgentHostEditorActivity', "Saving Agent Host editor activity"),
 		})));
-	}
-
-	recordCopilotHarnessIntroductionShown(): Promise<void> {
-		return this.enqueue({ kind: 'copilotHarnessIntroductionShown' });
 	}
 
 	private async initialize(legacyCount: number): Promise<void> {

@@ -77,7 +77,7 @@ type AgentHostSessionSubscribeClassification = IAgentHostCopilotSkuClassificatio
 	clientId?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Existing opaque AHP client identifier, for correlation with client connection events.' };
 	sessionIdHash?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Hash of the owning session resource, for deduplicating viewed sessions without collecting resource paths.' };
 	clientType?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Bounded type of the subscribing client.' };
-	connectionKind?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Route used by the subscribing client, including Mission Control.' };
+	connectionKind?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Route used by the subscribing client.' };
 	hostLaunchKind?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'How the native Agent Host was launched.' };
 	isReconnect?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'Whether the subscribing transport reconnected a previously known client; not proof that this subscription is a restoration.' };
 	servedFromMemory: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; isMeasurement: true; comment: 'Whether the subscribed snapshot was already materialized when the request was received.' };

@@ -948,42 +948,6 @@ export class NewChatWidget extends Disposable {
 			previousFolderUri = folderUri;
 			this._syncWorkspacePickerFromSessionWorkspace(session, workspace);
 		}));
-
-		this._register(autorun(reader => {
-			providersChanged.read(reader);
-			workspacePickerSelectionChanged.read(reader);
-			const continuation = this._readContinuation(reader);
-			if (continuation) {
-				void this._followSuccessor(continuation.folderUri, continuation.providerId, continuation.successorFolderUri, continuation.successorProviderId, continuation.mapResource);
-			}
-		}));
-	}
-
-	/**
-	 * The provider that continues the selected workspace's host, such as a shared remote's direct connection that is
-	 * connected again, whose GitHub environment then becomes unavailable, or the GitHub environment that takes over a
-	 * remote disconnected with Keep Sharing.
-	 */
-	private _readContinuation(reader: IReader): { folderUri: URI; providerId: string; successorFolderUri: URI; successorProviderId: string; mapResource: (resource: URI) => URI | undefined } | undefined {
-		const folderUri = this._workspacePicker.selectedFolderUri;
-		const providerId = this._workspacePicker.selectedResolved?.providerId;
-		if (!folderUri || !providerId) {
-			return undefined;
-		}
-		const provider = this.sessionsProvidersService.getProvider(providerId);
-		const successor = provider && isAgentHostProvider(provider) ? provider.successor?.read(reader) : undefined;
-		const successorFolderUri = successor?.mapResource(folderUri);
-		if (successor && successorFolderUri) {
-			return { folderUri, providerId, successorFolderUri, successorProviderId: successor.providerId, mapResource: resource => successor.mapResource(resource) };
-		}
-		for (const candidate of this.sessionsProvidersService.getProviders()) {
-			const predecessor = candidate.id !== providerId && isAgentHostProvider(candidate) ? candidate.predecessor?.read(reader) : undefined;
-			const candidateFolderUri = predecessor?.providerId === providerId ? predecessor.mapResource(folderUri) : undefined;
-			if (predecessor && candidateFolderUri) {
-				return { folderUri, providerId, successorFolderUri: candidateFolderUri, successorProviderId: candidate.id, mapResource: resource => predecessor.mapResource(resource) };
-			}
-		}
-		return undefined;
 	}
 
 	private _trackSessionPreparation(): IDisposable {
@@ -3188,56 +3152,6 @@ export class NewChatWidget extends Disposable {
 			}
 		}
 		if (this._pickedEnvironment.get() === environment) {
-			this.accessibilityService.status(localize('environmentPicker.selected', "Environment: {0}", environment.label));
-		}
-	}
-
-	/**
-	 * Moves the selected workspace to the provider that continues its host, such as a shared remote's direct connection
-	 * once it is connected again or the GitHub environment of a remote disconnected with Keep Sharing, keeping the input,
-	 * the agent and a Dev Container where the new provider offers them. It happens in the background: focus stays where it is.
-	 */
-	private async _followSuccessor(folderUri: URI, providerId: string, successorFolderUri: URI, successorProviderId: string, mapResource: (resource: URI) => URI | undefined): Promise<void> {
-		const session = this._session.get();
-		if (session && isSessionCreated(session)) {
-			return;
-		}
-		const extUri = this.uriIdentityService.extUri;
-		const host = this._draftHost;
-		// Read before the environment changes: the picker returns only a pick for the composer's current provider.
-		const userPick = host ? undefined : this._newChatInput.sessionTypePicker.getUserPickedSessionType();
-		const sessionProvider = session ? this.sessionsProvidersService.getProvider(session.providerId, session.sessionId) : undefined;
-		const preferDevContainer = this._environment.get()?.kind === 'container'
-			|| extUri.isEqual(this._preferredDevContainerFolderUri, folderUri)
-			|| this._requestsDevContainer(folderUri)
-			|| (!!session && !!sessionProvider && isAgentHostProvider(sessionProvider) && sessionProvider.isDevContainerRequested?.(session.sessionId) === true);
-		// The source's files, such as attached ones, cannot be read once it disconnects.
-		this._newChatInput.remapDraftResources(mapResource);
-		this._newChatInput.saveState();
-		this._pendingPreferredUpgrade.clear();
-		this._newSessionCreation.clear();
-		this._reconcileWorkspaceEnvironment({ providerId: successorProviderId, preferDevContainer });
-		this._preferredDevContainerFolderUri = preferDevContainer ? successorFolderUri : undefined;
-		const target = host?.requestedTarget?.get();
-		if (host?.setRequestedTarget && target && extUri.isEqual(target.folderUri, folderUri)) {
-			host.setRequestedTarget({ ...target, folderUri: successorFolderUri, providerId: target.providerId === providerId ? successorProviderId : target.providerId }, 'background');
-		}
-		// What a hosted composer follows is not the main composer's selection.
-		this._workspacePicker.setSelectedWorkspace(successorFolderUri, { fireEvent: false, providerId: successorProviderId, persist: !host, preferDevContainer, origin: this._workspacePicker.selectionSnapshot.origin });
-		// The agent the draft waits for, such as one its host requests or the user picked that the shared host did not
-		// offer, goes before the one it fell back to. The new provider can advertise its agents only later: an explicit
-		// pick upgrades the draft once it does.
-		const requested = target && extUri.isEqual(target.folderUri, folderUri) ? target : userPick;
-		const sessionTypeId = (requested && (!requested.providerId || requested.providerId === providerId) ? requested.sessionTypeId : undefined) ?? session?.sessionType;
-		const pick = sessionTypeId ? { providerId: successorProviderId, sessionTypeId } : undefined;
-		await this._onWorkspaceSelected(successorFolderUri, pick, true);
-		const environment = this._environment.get();
-		if (
-			environment && !this._store.isDisposed
-			&& (this.options.hostVisible?.get() ?? true) && (this.options.inputVisible?.get() ?? true)
-			&& extUri.isEqual(this._workspacePicker.selectedFolderUri, successorFolderUri)
-			&& this._workspacePicker.selectedResolved?.providerId === successorProviderId
-		) {
 			this.accessibilityService.status(localize('environmentPicker.selected', "Environment: {0}", environment.label));
 		}
 	}

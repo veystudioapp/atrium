@@ -150,7 +150,6 @@ import { IChatEditingService } from '../../../common/editing/chatEditingService.
 import { IChatSessionReviewPreferencesService } from '../../../common/editing/chatSessionReviewPreferences.js';
 import { HIDE_AUTO_EXPLAINABILITY_TREATMENT } from '../../../common/chatAutoModeExplainability.js';
 import { isModelRouterModelId, modelRouterNameFromModelId } from '../../../../../../platform/agentHost/common/modelRouter.js';
-import { isByokLmAgentModelId, resolveByokLmReportedModelId } from '../../../../../../platform/agentHost/common/agentHostByokLm.js';
 import { AUTO_RAW_MODEL_ID, getLanguageModelDisplayNameWithProvider, ILanguageModelChatMetadata, ILanguageModelsService } from '../../../common/languageModels.js';
 import { getLanguageModelDisplayNameWithSubscriptionSource } from '../../../common/languageModelSourcePresentation.js';
 import { ChatInputStateOrigin, reviveSerializableInputState, type IChatModel, type IChatModelInputState, type IChatRequestModeInstructions, type IChatRequestVariableData, type IInputModel, type ISerializableChatModelInputState } from '../../../common/model/chatModel.js';
@@ -162,7 +161,6 @@ import { ILanguageModelToolsService, IToolData, IToolResult, stringifyPromptTsxP
 import { IChatWidgetService } from '../../chat.js';
 import { ChatDynamicVariableModel } from '../../attachments/chatDynamicVariables.js';
 import { ChatRequestDynamicVariablePart } from '../../../common/requestParser/chatParserTypes.js';
-import { AgentHostLocalModelSupport } from './agentHostLocalModelSupport.js';
 import { resolveAgentHostToolResultImage } from './agentHostToolResultImages.js';
 import { getComputerUseActivationCardText, getComputerUseSetupCardText, IComputerUseSetupService } from './computerUseSetup.js';
 import { getAgentSessionProviderIcon } from '../agentSessions.js';
@@ -1587,7 +1585,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 	/** Settles once {@link _hideAutoExplainability} is known. */
 	private readonly _hideAutoExplainabilityReady: Promise<void>;
 	/** On-device models: the pre-send guard, turn attribution and the fallback notice. */
-	private readonly _localModels: AgentHostLocalModelSupport;
 
 	constructor(
 		config: IAgentHostSessionHandlerConfig,
@@ -1646,7 +1643,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			const provider = this._register(this._instantiationService.createInstance(AgentHostCanvasCollection, `${config.connectionAuthority}/${config.provider}`, config.connection));
 			this._canvases = { provider, available: config.supportsCanvasPresentation };
 		}
-		this._localModels = this._register(this._instantiationService.createInstance(AgentHostLocalModelSupport, config.connection, config.sessionType));
 
 		const readHideAutoExplainability = () => assignmentService.getTreatment<boolean>(HIDE_AUTO_EXPLAINABILITY_TREATMENT)
 			.then(hidden => this._hideAutoExplainability.set(hidden === true, undefined))
@@ -2383,9 +2379,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			if (sendsTurn && request.userSelectedModelId && !selectedModelId) {
 				return { errorDetails: { message: localize('agentHost.selectedModelUnavailable', "The selected model is not available in this session. Choose another model and try again."), isExpectedError: true } };
 			}
-			if (sendsTurn && !await this._localModels.checkBeforeSend(request, selectedModelId, this._isAutoModelFusion(request.sessionResource))) {
-				return {};
-			}
 
 			if (!existingState) {
 				// Eager-create did not produce server-side state (e.g. no
@@ -2490,7 +2483,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			const completedTurn = await this._handleTurn(resolvedSession, request, measuredProgress, cancellationToken, stage => failureStage = stage,
 				timesFirstResponse ? text => firstResponse.observeText(text) : undefined,
 				timesFirstResponse ? text => firstResponse.observeReasoning(text) : undefined);
-			this._localModels.noteCompletedTurn(request.sessionResource, completedTurn?.usage, this._isAutoModelFusion(request.sessionResource));
 			outcome = completedTurn?.state === TurnState.Error ? 'error'
 				: completedTurn?.state === TurnState.Cancelled || cancellationToken.isCancellationRequested ? 'cancelled'
 					: completedTurn ? 'success' : 'notDispatched';
@@ -5887,8 +5879,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 		const connection = this._config.connection;
 		// Relays carry only sealed credentials, and these answers are not sealed.
 		const canAnswer = !!connection.answerShellAuthentication
-			&& connection.clientConnectionKind !== AgentHostClientConnectionKind.WebPubSub
-			&& connection.clientConnectionKind !== AgentHostClientConnectionKind.MissionControl;
+			&& connection.clientConnectionKind !== AgentHostClientConnectionKind.WebPubSub;
 		const carousel = createShellAuthenticationCarousel(requestId, prompt, canAnswer);
 		opts.sink([carousel]);
 
@@ -8135,10 +8126,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 	/** A {@link _createTurnModelLookup} whose reported model ids are read against the model the turn selected, if any. */
 	private _createSelectedTurnModelLookup(sessionResource: URI, fallbackRawModelId: string | undefined, selectedRawModelId: string | undefined, hideAutoExplainability: boolean | undefined): TurnModelLookup {
 		const resolveRaw = (rawModelId: string | undefined): string | undefined => rawModelId ?? fallbackRawModelId;
-		// Dropping a BYOK model's provider is the Copilot runtime's convention; any other agent's reported id is taken as reported.
-		const selectedCopilotByokModelId = selectedRawModelId && isByokLmAgentModelId(selectedRawModelId)
-			&& (this._getOtherAgentChatProvider(sessionResource) ?? this._config.provider) === COPILOT_CLI_AGENT_PROVIDER_ID ? selectedRawModelId : undefined;
-		const reported = (rawModelId: string | undefined) => resolveByokLmReportedModelId(rawModelId, selectedCopilotByokModelId);
 		// Try the raw billed id and its dots-normalised form (slug mismatch:
 		// `claude-sonnet-4-6` → `.6`) before falling back to the picked model.
 		const lookupRawModel = (rawModelId: string | undefined): { identifier: string; model: ILanguageModelChatMetadata; resolvedFromRaw: true } | undefined => {
@@ -8169,7 +8156,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			// Keyed off the reported routing decision so restored history only
 			// rewrites turns that actually used Auto.
 			const routed = !!readUsageInfoMeta(usage).autoModeResolved;
-			const billedId = responseModelId ?? (routed && hideAutoExplainability ? AUTO_RAW_MODEL_ID : reported(rawModelId));
+			const billedId = responseModelId ?? (routed && hideAutoExplainability ? AUTO_RAW_MODEL_ID : rawModelId);
 			return { billedId, resolved: responseModelId ? lookupRawModel(responseModelId) : lookupModel(billedId) };
 		};
 		const displayName = (resolved: { identifier: string; model: ILanguageModelChatMetadata }) => {
@@ -8182,22 +8169,13 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 		const fusionModelName = (rawModelId: string) => localize({ key: 'agentHost.fusionTierResponseModelFallback', comment: ['{0} is an effort level of Copilot Fusion, e.g. Max'] }, "Copilot Fusion {0}", getFusionAutoModeTierLabel(rawModelId));
 		// Whether this chat's Auto is presented as Copilot Fusion, as its host advertised.
 		const isAutoFusion = () => !!lookupRawModel(AUTO_RAW_MODEL_ID)?.model.autoModelFusion;
-		// On-device attribution: what actually ran, from the turn's usage, named from host status.
-		const localTurn = (usage: UsageInfo | undefined) => this._localModels.getTurnPresentation(usage, fallbackRawModelId, rawModelId => {
-			const resolved = lookupRawModel(rawModelId);
-			return resolved && displayName(resolved);
-		}, hideAutoExplainability, isAutoFusion());
 		const lookup: TurnModelLookup = {
 			forTurn: selected => selected === selectedRawModelId ? lookup : this._createSelectedTurnModelLookup(sessionResource, selected ?? fallbackRawModelId, selected, hideAutoExplainability),
 			toLanguageModelId: (rawModelId) => this._toLanguageModelId(sessionResource, resolveRaw(rawModelId)),
 			isFusionModel: rawModelId => this._config.provider === COPILOT_CLI_AGENT_PROVIDER_ID && isCopilotHydraFusionModelId(rawModelId),
-			toActualModelId: rawModelId => lookupRawModel(reported(rawModelId))?.identifier ?? this._toLanguageModelId(sessionResource, reported(rawModelId)),
-			toModelDisplayName: rawModelId => lookupRawModel(reported(rawModelId))?.model.name ?? this._localModels.getDisplayName(rawModelId) ?? (isCopilotFusionTier(rawModelId) ? fusionModelName(rawModelId) : undefined),
+			toActualModelId: rawModelId => lookupRawModel(rawModelId)?.identifier ?? this._toLanguageModelId(sessionResource, rawModelId),
+			toModelDisplayName: rawModelId => lookupRawModel(rawModelId)?.model.name ?? (isCopilotFusionTier(rawModelId) ? fusionModelName(rawModelId) : undefined),
 			toResponseDetails: (rawModelId, usage, responseModelId) => {
-				const local = responseModelId ? undefined : localTurn(usage);
-				if (local) {
-					return formatTurnResponseDetails({ name: local.name, pricing: local.pricing }, undefined, usage);
-				}
 				const { billedId, resolved } = resolveBilledModel(rawModelId, usage, responseModelId);
 				// resolvedFromRaw=false means we fell back to the picked model; surface billedModelId so
 				// e.g. an "Auto" pick reads "Auto (raptor-mini)".
@@ -8218,13 +8196,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			},
 			toBilledModelInfo: usage => {
 				const runtimeModelConfiguration = readAgentRuntimeModelConfiguration(usage);
-				const localBilled = localTurn(usage)?.billed;
-				if (localBilled) {
-					// A fallback bills to the cloud model that answered, not the `-local` id Auto chose.
-					const known = lookupRawModel(localBilled.rawModelId);
-					const localModelId = known?.identifier ?? this._toLanguageModelId(sessionResource, localBilled.rawModelId);
-					return localModelId ? { modelId: localModelId, modelName: known ? displayName(known) : localBilled.name, ...(runtimeModelConfiguration ? { runtimeModelConfiguration } : {}) } : undefined;
-				}
 				// Auto names the model it picked, which is the one worth showing.
 				const chosenModel = readUsageInfoMeta(usage).autoModeResolved?.chosenModel;
 				const { billedId, resolved } = resolveBilledModel(chosenModel ?? usage?.model, usage);
@@ -8278,10 +8249,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 					return lookupModel(fallbackRawModelId)?.model.autoModelFusion ? undefined : { kind: 'autoModeResolution' };
 				}
 				const fusion = isAutoFusion() ? { fusion: true } : {};
-				const localRouted = localTurn(usage)?.routed;
-				if (localRouted) {
-					return { kind: 'autoModeResolution', resolved: localRouted, ...fusion };
-				}
 				const resolved = lookupRawModel(resolution.chosenModel);
 				// Named the same way as the footer, so the two agree.
 				const name = resolved && displayName(resolved);

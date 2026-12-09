@@ -133,7 +133,6 @@ export class AgentHostAuthenticationService extends Disposable implements IAgent
 
 	constructor(
 		private readonly _logService: ILogService,
-		private readonly _fetch: typeof globalThis.fetch = globalThis.fetch,
 		private readonly _localCredentials?: ILocalCredentialsOptions,
 	) {
 		super();
@@ -602,7 +601,6 @@ export class AgentHostAuthenticationService extends Disposable implements IAgent
 	}
 
 	async createLocalCredentialSource(principal: IAgentHostCredentialPrincipal, resources: readonly ProtectedResourceMetadata[]): Promise<IAgentHostCredentialSource> {
-		const { resolveMissionControlIdentity } = await import('./missionControl/missionControlAuthentication.js');
 		const captured = new Map<string, IAgentHostScopedCredential>();
 		for (const resource of resources) {
 			const sameOrigin = new URL(resource.resource).origin === new URL(principal.apiOrigin).origin;
@@ -621,27 +619,10 @@ export class AgentHostAuthenticationService extends Disposable implements IAgent
 			if (!sameOrigin) {
 				throw new ProtocolError(AhpErrorCodes.PermissionDenied, 'Local credential origin does not match the isolated session owner');
 			}
-			const request = { resource: resource.resource, scopes: resource.scopes_supported };
-			const stored = this._getAuthToken(request, false)
-				?? [...this._tokens.values()].find(candidate => !candidate.target && candidate.resource === resource.resource && !isExpired(candidate.expiresAt));
-			if (!stored) {
-				if (resource.required !== false) {
-					throw new ProtocolError(AhpErrorCodes.AuthRequired, 'Local session continuation requires authentication', { resources: [resource] });
-				}
-				continue;
+			// Isolated sessions can only continue with the shared host credentials; client tokens cannot be verified for their owner.
+			if (resource.required !== false) {
+				throw new ProtocolError(AhpErrorCodes.AuthRequired, 'Local session continuation requires authentication', { resources: [resource] });
 			}
-			const validated = await resolveMissionControlIdentity(this._fetch, principal.apiOrigin, stored.token);
-			if (validated.owner !== principal.userId || this._tokens.get(this._key(stored.resource, stored.scopes)) !== stored) {
-				throw new ProtocolError(AhpErrorCodes.AuthRequired, 'Local session credential changed or does not match its owner');
-			}
-			const expiresAt = stored.expiresAt === undefined ? validated.expiresAt
-				: validated.expiresAt === undefined ? stored.expiresAt : Math.min(stored.expiresAt, validated.expiresAt);
-			const key = this._key(stored.resource, stored.scopes);
-			const revocation = this._revocations.get(key) ?? 0;
-			captured.set(resource.resource, {
-				resource: resource.resource, token: stored.token, expiresAt, revision: 0, scopes: stored.scopes,
-				isUsable: () => (this._revocations.get(key) ?? 0) === revocation && !this._store.isDisposed,
-			});
 		}
 		return {
 			principal,

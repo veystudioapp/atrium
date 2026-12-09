@@ -11,7 +11,6 @@ import type { IAgentModelCallCompletedSignal } from '../../common/agent.js';
 import { toToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
 import { ActionType, type SessionAction, type ChatAction } from '../../common/state/sessionActions.js';
 import { createErrorResponsePart, MessageKind, ResponsePartKind, ToolCallConfirmationReason, ToolCallContributorKind, ToolResultContentType, TurnState, type ErrorInfo } from '../../common/state/sessionState.js';
-import { extractForwardedErrorInfo } from '../shared/proxyChatError.js';
 import { getServerToolDisplay } from '../shared/serverToolGroups.js';
 import { ActiveClientToolSet } from '../activeClientState.js';
 import { toAgentMessageDelegationMeta } from '../../common/meta/agentMessageDelegationMeta.js';
@@ -1358,7 +1357,7 @@ export function mapTurnCompleted(
 export function mapCodexTurnError(error: TurnError): ErrorInfo {
 	return {
 		errorType: 'CodexError',
-		...extractForwardedErrorInfo(error.message || 'Codex turn failed'),
+		message: error.message || 'Codex turn failed',
 		...(error.additionalDetails ? { stack: error.additionalDetails } : {}),
 	};
 }

@@ -39,11 +39,9 @@ import { CheckSandboxRequirementsExtensionMethod, RestartAgentHostExtensionMetho
 import { AgentHostArtifactIntegrationsCapabilityMetaKey, AgentHostArtifactNoticesCapabilityMetaKey } from './meta/agentHostArtifactIntegrationMeta.js';
 import type { ArtifactIntegrationRequest, ArtifactIntegrationResponse, ArtifactIntegrationUpdate } from '../../artifactIntegrations/common/artifactIntegrationProtocol.js';
 import type { ArtifactIntegrationDescriptor } from '../../artifactIntegrations/common/artifactIntegration.js';
-import { AgentHostCopilotExtensionsCapabilityMetaKey } from './meta/agentHostCopilotExtensionsMeta.js';
 import type { IAgentHostCustomizationManagementCommandMap } from './agentHostCustomizationManagement.js';
 import type { IAgentHostCatalogManagementCommandMap } from './agentHostCatalogManagement.js';
 import { AgentHostPluginManagementCapability } from './meta/agentHostCustomizationManagementMeta.js';
-import { AgentHostGitHubEnvironmentCapabilityMetaKey, type IAgentHostGitHubEnvironmentStatus } from './meta/agentHostGitHubEnvironmentMeta.js';
 import { AgentHostBuildMetaKey, AgentHostUpgradeMethodCapabilityMetaKey, type IAgentHostBuild } from './meta/agentHostUpgradeMeta.js';
 import type { IAgentDecisionsRequest, IAgentDecisionsResult } from './agentDecisions.js';
 
@@ -165,23 +163,6 @@ export const measureWorktreeDiskUsageParamsValidator = vObj({ uri: vString(), re
 export const cancelWorktreeDiskUsageParamsValidator = vObj({ requestId: vString() });
 export const ImportSessionExtensionMethod = 'vscode/importSession';
 /**
- * Registers the host as a live GitHub environment owned by the client's GitHub account, so other GitHub
- * environment clients can reach it. Gated by `vscode.githubEnvironment`; only direct (non-relayed) clients may call it.
- * The optional `name` is the client's name for the host, which the host uses for a new registration, decorated with its
- * application name; hosts that predate it ignore it and name the environment after themselves. Registering again
- * keeps the registration's name.
- */
-export const RegisterGitHubEnvironmentExtensionMethod = 'vscode/registerGitHubEnvironment';
-/** Withdraws a registration made with {@link RegisterGitHubEnvironmentExtensionMethod} for the same account. */
-export const UnregisterGitHubEnvironmentExtensionMethod = 'vscode/unregisterGitHubEnvironment';
-/**
- * Host → client: the host's GitHub environment status changed, for example because another client registered or
- * unregistered it. Sent before the response of the request that caused it; params are an `IAgentHostGitHubEnvironmentStatus`.
- */
-export const GitHubEnvironmentChangedNotification = 'vscode/githubEnvironment/changed';
-export const registerGitHubEnvironmentParamsValidator = vObj({ accountId: vString(), credential: vString(), name: vOptionalProp(vString()) });
-export const unregisterGitHubEnvironmentParamsValidator = vObj({ accountId: vString() });
-/**
  * Moves a single-chat session under another session (Block 4); advertised by `vscode.sessionMove` whether or not moving
  * chats is enabled, which can change after a client connected. A move while it is off is refused with `disabled`.
  */
@@ -205,6 +186,14 @@ export const RegisterClientArtifactIntegrationsExtensionMethod = 'vscode/clientA
 export const ClientArtifactIntegrationUpdateExtensionMethod = 'vscode/clientArtifactIntegrations/update';
 /** Host → client: a request against the client's own integrations. */
 export const ClientArtifactIntegrationExtensionMethod = 'vscode/clientArtifactIntegrations';
+/** Present when the host serves {@link ListAgentExtensionsExtensionMethod} and {@link SetAgentExtensionEnabledExtensionMethod}. */
+export const AgentHostAgentExtensionsCapabilityMetaKey = 'vscode.copilotExtensions';
+
+/** Whether the host advertised {@link AgentHostAgentExtensionsCapabilityMetaKey}. */
+export function supportsAgentHostAgentExtensions(result: { readonly _meta?: Readonly<Record<string, unknown>> } | undefined): boolean {
+	return result?._meta?.[AgentHostAgentExtensionsCapabilityMetaKey] === true;
+}
+
 export const ListAgentExtensionsExtensionMethod = 'vscode/listAgentExtensions';
 export const SetAgentExtensionEnabledExtensionMethod = 'vscode/setAgentExtensionEnabled';
 export const AgentHostChatStateFileCapabilityMetaKey = 'vscode.getAgentHostSessionStateFile.chat';
@@ -246,10 +235,8 @@ export interface IAgentHostExtensionInitializeResultMeta extends Record<string, 
 	readonly [AgentHostClientProxyCapabilityMetaKey]?: true;
 	/** Present when the host forwards the client's agents and Git credentials to the processes it runs. */
 	readonly [AgentHostClientForwardingCapabilityMetaKey]?: true;
-	readonly [AgentHostCopilotExtensionsCapabilityMetaKey]?: true;
+	readonly [AgentHostAgentExtensionsCapabilityMetaKey]?: true;
 	readonly [AgentHostPluginManagementCapability]?: true;
-	/** Present when this direct client may register the host as a GitHub environment; the host's current status. */
-	readonly [AgentHostGitHubEnvironmentCapabilityMetaKey]?: IAgentHostGitHubEnvironmentStatus;
 	/** Present when a managing VS Code CLI can update this server; the method to request it. */
 	readonly [AgentHostUpgradeMethodCapabilityMetaKey]?: string;
 	/** Present with the upgrade method when this server knows its build. */
@@ -271,7 +258,7 @@ export interface IAgentHostExtensionInitializeResult extends InitializeResult {
 	readonly _meta?: IAgentHostExtensionInitializeResultMeta;
 }
 
-export function getAgentHostExtensionInitializeResultMeta(artifactRemoval = true, devContainers = false, timing = false, sessionImport = false, savedChat = false, savedChatContinuation = false, sessionMove = false, artifactIntegrations = false, copilotExtensions = false, automationHistory = false): IAgentHostExtensionInitializeResultMeta {
+export function getAgentHostExtensionInitializeResultMeta(artifactRemoval = true, devContainers = false, timing = false, sessionImport = false, savedChat = false, savedChatContinuation = false, sessionMove = false, artifactIntegrations = false, agentExtensions = false, automationHistory = false): IAgentHostExtensionInitializeResultMeta {
 	return {
 		[AgentHostDebugLogsCancellationCapabilityMetaKey]: true,
 		[AgentHostSessionUrisCapabilityMetaKey]: true,
@@ -297,7 +284,7 @@ export function getAgentHostExtensionInitializeResultMeta(artifactRemoval = true
 		...(timing ? { [AgentHostTimingCapabilityMetaKey]: true as const } : {}),
 		...(timing ? { [ChatUserInteractionCapability]: true as const } : {}),
 		...(artifactIntegrations ? { [AgentHostArtifactIntegrationsCapabilityMetaKey]: 1 as const, [AgentHostArtifactNoticesCapabilityMetaKey]: 1 as const } : {}),
-		[AgentHostCopilotExtensionsCapabilityMetaKey]: copilotExtensions ? true : undefined,
+		[AgentHostAgentExtensionsCapabilityMetaKey]: agentExtensions ? true : undefined,
 	};
 }
 
@@ -419,11 +406,6 @@ export interface IAgentHostAgentExtensionInventoryResult {
 	}[];
 }
 
-export interface IAgentHostGitHubEnvironmentRegistration {
-	readonly environmentId?: string;
-	readonly name: string;
-}
-
 export interface IAgentHostExtensionCommandMap extends IAgentHostCustomizationManagementCommandMap, IAgentHostCatalogManagementCommandMap {
 	[ListManagedWorktreesExtensionMethod]: {
 		params: ValidatorType<typeof listManagedWorktreesParamsValidator>;
@@ -448,14 +430,6 @@ export interface IAgentHostExtensionCommandMap extends IAgentHostCustomizationMa
 	};
 	[CancelWorktreeDiskUsageExtensionMethod]: {
 		params: ValidatorType<typeof cancelWorktreeDiskUsageParamsValidator>;
-		result: void;
-	};
-	[RegisterGitHubEnvironmentExtensionMethod]: {
-		params: ValidatorType<typeof registerGitHubEnvironmentParamsValidator>;
-		result: IAgentHostGitHubEnvironmentRegistration;
-	};
-	[UnregisterGitHubEnvironmentExtensionMethod]: {
-		params: ValidatorType<typeof unregisterGitHubEnvironmentParamsValidator>;
 		result: void;
 	};
 	[InstallSandboxCertificateExtensionMethod]: { params: ValidatorType<typeof sandboxCertificateParamsValidator>; result: void };
@@ -565,7 +539,6 @@ export interface IAgentHostExtensionCommandMap extends IAgentHostCustomizationMa
 
 export interface IAgentHostExtensionNotificationMap {
 	[ArtifactIntegrationUpdateNotification]: ArtifactIntegrationUpdate;
-	[GitHubEnvironmentChangedNotification]: IAgentHostGitHubEnvironmentStatus;
 	[DevContainerRelayMessageNotification]: ValidatorType<typeof devContainerRelayMessageValidator>;
 	[DevContainerRelayCloseNotification]: ValidatorType<typeof devContainerConnectionParamsValidator>;
 	[DevContainerCloseConnectionNotification]: ValidatorType<typeof devContainerConnectionParamsValidator>;

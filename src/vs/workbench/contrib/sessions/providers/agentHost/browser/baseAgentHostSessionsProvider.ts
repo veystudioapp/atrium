@@ -957,7 +957,7 @@ export interface IAgentHostAdapterOptions {
 	readonly supportsCanvasPresentation?: (agentProvider: string, connection: IAgentConnection | undefined, reader: IReader) => boolean;
 	/**
 	 * The scheme the host addresses this session under, when it differs from the agent provider
-	 * (cloud sandbox: provider `copilot`, sessions `ahp-session:/<id>`). Defaults to the provider.
+	 * (e.g. provider `copilot`, sessions `ahp-session:/<id>`). Defaults to the provider.
 	 */
 	readonly backendSessionScheme?: string;
 	/**
@@ -1633,7 +1633,7 @@ export class AgentHostSessionAdapter extends Disposable implements ISession {
 	readonly agentProvider: string;
 	/**
 	 * This session's URI as the host's registry is keyed by it, which may use a different scheme
-	 * than {@link agentProvider} (cloud sandbox: provider `copilot`, backend `ahp-session:/<id>`).
+	 * than {@link agentProvider} (e.g. provider `copilot`, backend `ahp-session:/<id>`).
 	 * Every backend call must address the session by this URI.
 	 */
 	readonly backendUri: URI;
@@ -3596,7 +3596,7 @@ interface INewSessionConstructionContext {
 	/**
 	 * The URI scheme used to reconstruct this draft's backend (wire) session URI,
 	 * when it differs from the agent provider ({@link sessionType}.id). Defaults to
-	 * the agent provider. Cloud sandbox creates sessions under `ahp-session:/<id>`
+	 * the agent provider. A host may create sessions under `ahp-session:/<id>`
 	 * while the agent provider is `copilot`; the eager backend `createSession`/
 	 * subscribe must use this scheme so it matches the handler's create path.
 	 */
@@ -3865,7 +3865,7 @@ class NewSession extends Disposable {
 		const resource = URI.from({ scheme: ctx.resourceScheme, path: `/${generateUuid()}` });
 		this._isActiveSessionObs = derived(this, reader => isEqual(focusedSessionHostService.focusedHost.read(reader).session.read(reader)?.resource, resource));
 		// Defaults to scheme == provider; only hosts that address sessions under a different
-		// scheme (cloud sandbox: provider `copilot`, scheme `ahp-session`) override it.
+		// scheme (e.g. provider `copilot`, scheme `ahp-session`) override it.
 		this.backendUri = AgentSession.uri(ctx.backendSessionScheme ?? this.agentProvider, AgentSession.id(resource));
 		this._status = observableValue<SessionStatus>(this, SessionStatus.Untitled);
 		this._title = observableValue<string>(this, '');
@@ -5473,7 +5473,7 @@ export abstract class BaseAgentHostSessionsProvider extends Disposable implement
 	 * Hook to normalize a session's metadata before it is cached, keyed, or
 	 * persisted. The default is identity. Subclasses override this when the host
 	 * addresses sessions under a scheme that differs from the agent provider
-	 * (e.g. a cloud sandbox host that lists sessions as `ahp-session:/<id>` while
+	 * (e.g. a host that lists sessions as `ahp-session:/<id>` while
 	 * its agent provider is `copilot`), so that routing, persistence, and content
 	 * resolution all agree on a single scheme. Must preserve the raw session id
 	 * (URI path) so cache keys remain stable.

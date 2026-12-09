@@ -4,12 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { vBoolean, vEnum, vObj, vOptionalProp, vString } from '../../../../../base/common/validation.js';
-import type { IMissionControlCredentialSealingRequest } from '../../agentService.js';
+import type { IAgentHostCredentialSealingRequest } from '../../agentService.js';
 import type { InitializeResult } from '../../state/protocol/common/commands.js';
 import type { RootState } from '../../state/sessionState.js';
 
 export interface IAgentHostAuthenticationEncryption {
-	readonly key: IMissionControlCredentialSealingRequest['key'];
+	readonly key: IAgentHostCredentialSealingRequest['key'];
 	readonly challenge?: string;
 }
 
@@ -21,7 +21,7 @@ const keyValidator = vObj({
 });
 const challengeValidator = vObj({ challenge: vString(), required: vOptionalProp(vBoolean()) });
 
-function readKey(value: unknown, purpose: IMissionControlCredentialSealingRequest['key']['use']): IMissionControlCredentialSealingRequest['key'] | undefined {
+function readKey(value: unknown, purpose: IAgentHostCredentialSealingRequest['key']['use']): IAgentHostCredentialSealingRequest['key'] | undefined {
 	const key = keyValidator.validate(value).content;
 	if (!key || key.use !== purpose || !key.keyId || !key.publicKey) {
 		return undefined;
@@ -33,7 +33,7 @@ function readKey(value: unknown, purpose: IMissionControlCredentialSealingReques
 export function readAuthenticationEncryption(
 	root: Pick<RootState, '_meta'> | undefined,
 	initialized: Pick<InitializeResult, '_meta'> | undefined,
-	purpose: IMissionControlCredentialSealingRequest['key']['use'],
+	purpose: IAgentHostCredentialSealingRequest['key']['use'],
 ): IAgentHostAuthenticationEncryption | undefined {
 	const required = initialized?._meta?.['copilot.encryptionRequired'];
 	if (required !== undefined && (!Array.isArray(required) || !required.every(value => typeof value === 'string'))) {

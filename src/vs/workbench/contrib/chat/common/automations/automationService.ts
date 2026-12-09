@@ -9,11 +9,10 @@ import { URI } from '../../../../../base/common/uri.js';
 import { stableStringify } from '../../../../../base/common/objects.js';
 import { localize } from '../../../../../nls.js';
 import { createDecorator } from '../../../../../platform/instantiation/common/instantiation.js';
-import type { AutomationTriggerDefinition } from '../../../../../platform/github/common/missionControl/automations.js';
 import type { Message } from '../../../../../platform/agentHost/common/state/protocol/state.js';
 import { AutomationClientToolName } from '../../../../../platform/agentHost/common/vscodeClientToolNames.js';
 import { ChatPermissionLevel } from '../constants.js';
-import { IAutomationCloudTrigger, IAutomationDescriptor, IAutomationRun, IAutomationSchedule, IAutomationSessionTemplate, AutomationTarget } from './automation.js';
+import { AutomationTriggerDefinition, IAutomationCloudTrigger, IAutomationDescriptor, IAutomationRun, IAutomationSchedule, IAutomationSessionTemplate, AutomationTarget } from './automation.js';
 
 export const IAutomationService = createDecorator<IAutomationService>('automationService');
 export const ConfigureAutomationToolReferenceName = AutomationClientToolName.Configure;

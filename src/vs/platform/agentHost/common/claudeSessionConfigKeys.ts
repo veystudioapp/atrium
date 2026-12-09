@@ -57,10 +57,10 @@ export const AgentHostClaudeAccountsConfigKey = 'claudeAccounts';
 export type ClaudePermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'auto' | 'readOnly';
 
 /**
- * The mode a chat runs in when it has none of its own: `acceptEdits`, which edits files and asks before anything
- * else. A chat runs in the user's own working tree, and the mode picker is always at hand to pick another.
+ * The mode a chat runs in when it has none of its own: `auto`, under which Claude decides whether to ask for each
+ * tool operation. The mode picker is always at hand to pick another.
  */
-export const DEFAULT_CLAUDE_PERMISSION_MODE: ClaudePermissionMode = 'acceptEdits';
+export const DEFAULT_CLAUDE_PERMISSION_MODE: ClaudePermissionMode = 'auto';
 
 /**
  * Single source of truth for narrowing an arbitrary runtime value to the

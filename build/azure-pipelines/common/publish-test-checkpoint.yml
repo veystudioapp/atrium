@@ -21,12 +21,6 @@ parameters:
       - smoke-wsl-basic-pac-proxy
       - smoke-browser-chromium
       - smoke-remote
-      - copilot-unit
-      - copilot-simulation
-      - copilot-prompt
-      - copilot-extension
-      - copilot-completions-core
-      - copilot-sanity
   - name: condition
     type: string
 

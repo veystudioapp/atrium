@@ -18,6 +18,7 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { detectLibcSync, type LibcFamily } from '../../../base/node/libc.js';
 import { sha256OfFile } from '../../../base/node/fileHash.js';
 import { withFilePublishLock } from '../../../base/node/filePublishLock.js';
+import { SymlinkSupport } from '../../../base/node/pfs.js';
 import { INativeEnvironmentService } from '../../environment/common/environment.js';
 import { FileOperationError, FileOperationResult, IFileService, toFileOperationResult } from '../../files/common/files.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
@@ -119,6 +120,26 @@ export function resolveSdkTarget(
 		return `linux-${host.arch}-musl`;
 	}
 	return `${host.platform}-${host.arch}`;
+}
+
+/**
+ * Points each package's {@link IAgentSdkPackage.devOverrideEnvVar} at the copy of
+ * the SDK that a built app bundles under `<appRoot>/agent-sdks/<id>` (see
+ * `getBundledAgentSdk` in `build/gulpfile.vscode.ts`), so the provider registers
+ * and runs without `product.agentSdks` or a download. Leaves an env var that is
+ * already set alone, and does nothing for a package the app does not bundle.
+ */
+export async function applyBundledAgentSdkRoots(appRoot: string, packages: readonly IAgentSdkPackage[], logService: ILogService): Promise<void> {
+	for (const pkg of packages) {
+		if (process.env[pkg.devOverrideEnvVar]) {
+			continue;
+		}
+		const bundledRoot = path.join(appRoot, 'agent-sdks', pkg.id);
+		if (await SymlinkSupport.existsDirectory(bundledRoot)) {
+			process.env[pkg.devOverrideEnvVar] = bundledRoot;
+			logService.info(`Using bundled ${pkg.displayName} agent SDK at ${bundledRoot}`);
+		}
+	}
 }
 
 // #endregion

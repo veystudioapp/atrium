@@ -6,7 +6,7 @@
 import { IMarkdownString, MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { localize } from '../../../../../nls.js';
 import { ChatEntitlement, IChatEntitlementService } from '../../../../services/chat/common/chatEntitlementService.js';
-import { IChatSessionsService, SessionType } from '../../common/chatSessionsService.js';
+import { IChatSessionsService } from '../../common/chatSessionsService.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 
 const copilotHarnessPolicyUrl = 'https://aka.ms/vscode-copilot-harness-policy';
@@ -39,9 +39,6 @@ export function getSessionTypePickerAvailability(type: string, availability: Ses
 		return availability;
 	}
 	if (canInitializeOnSelection) {
-		return SessionTypeAvailability.Available;
-	}
-	if (type === SessionType.AgentHostCopilot && availability === SessionTypeAvailability.SignInRequired) {
 		return SessionTypeAvailability.Available;
 	}
 	return availability;

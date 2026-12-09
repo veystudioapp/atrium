@@ -27,8 +27,7 @@ import { createAsar } from './lib/asar.ts';
 import minimist from 'minimist';
 import { compileNonNativeExtensionsBuildTask, compileNativeExtensionsBuildTask, compileAllExtensionsBuildTask, compileExtensionMediaBuildTask, cleanExtensionsBuildTask } from './gulpfile.extensions.ts';
 import { checkApiProposalNamesTask, copyCodiconsTask } from './lib/compilation.ts';
-import { ensureCopilotPlatformPackage, getCopilotExcludeFilter, getCopilotRuntimePrebuildFiles, getCopilotRuntimeVersion, getCopilotTgrepExcludeFilter, getRipgrepExcludeFilter } from './lib/copilot.ts';
-import { getLockedVersion } from './lib/pnpmLock.ts';
+import { getRipgrepExcludeFilter } from './lib/ripgrep.ts';
 import { ensureOSProxyResolverPlatformPackage, getOSProxyResolverExcludeFilter, getOSProxyResolverPlatformFiles } from './lib/osProxyResolver.ts';
 import { readAgentSdkResults } from './agent-sdk/common.ts';
 import { readDictationRuntimeResults } from './dictation-runtime/common.ts';
@@ -44,19 +43,6 @@ const glob = promisify(globCallback);
 const rcedit = promisify(rceditCallback);
 const root = path.dirname(import.meta.dirname);
 const commit = getVersion(root);
-const copilotRuntimeVersion = getCopilotRuntimeVersion(path.join(root, 'node_modules'));
-if (packageJson.copilotRuntimeVersion !== copilotRuntimeVersion) {
-	throw new Error(`package.json declares Copilot runtime ${packageJson.copilotRuntimeVersion}, but @microsoft/copilot-sdk bundles ${copilotRuntimeVersion}.`);
-}
-
-function getLockedPackageVersion(packageName: string): string {
-	const version = getLockedVersion('', packageName, root);
-	if (!version) {
-		throw new Error(`Package ${packageName} is missing a version in pnpm-lock.yaml.`);
-	}
-
-	return version;
-}
 
 const sourceMappingURLBase = `https://main.vscode-cdn.net/sourcemaps/${commit}`;
 const isCI = !!process.env['CI'] || !!process.env['BUILD_ARTIFACTSTAGINGDIRECTORY'] || !!process.env['GITHUB_WORKSPACE'];
@@ -134,34 +120,54 @@ function getFoundryLocalExcludeFilter(): string[] {
 }
 
 /**
- * Bundles the Claude agent SDK into the packaged app under
- * `agent-sdks/claude/node_modules/`, the same layout as the per-platform CDN
- * tarball (see `build/agent-sdk/README.md`): the SDK package plus its one
- * native binary package. The agent host points `VSCODE_AGENT_HOST_CLAUDE_SDK_ROOT`
- * at that folder, so built apps run Claude without `product.agentSdks`.
+ * Bundles an agent SDK into the packaged app under `agent-sdks/<sdkId>/node_modules/`,
+ * the same layout as the per-platform CDN tarball (see `build/agent-sdk/README.md`):
+ * the SDK package (`<scope>/<packageName>`) plus its one native binary package
+ * (`<scope>/<packageName>-<platform>-<arch>`). The agent host points the SDK's root
+ * env var (`VSCODE_AGENT_HOST_<SDK>_SDK_ROOT`) at `agent-sdks/<sdkId>`, so built apps
+ * run the agent without `product.agentSdks`.
  *
  * Both packages are taken from the local install, which only carries the
  * binary for the host platform. Returns `undefined` (and the build ships
- * without Claude) when the target's binary package is not installed.
+ * without the agent) when the target's binary package is not installed.
  */
-function getBundledClaudeAgentSdk(platform: string, arch: string): NodeJS.ReadWriteStream | undefined {
-	const sdkDir = fs.realpathSync(path.join('node_modules', '@anthropic-ai', 'claude-agent-sdk'));
-	const binaryPackageName = `claude-agent-sdk-${platform}-${arch}`;
+function getBundledAgentSdk(sdkId: string, scope: string, packageName: string, platform: string, arch: string, executables: string[]): NodeJS.ReadWriteStream | undefined {
+	const sdkDir = fs.realpathSync(path.join('node_modules', scope, packageName));
+	const binaryPackageName = `${packageName}-${platform}-${arch}`;
 	// pnpm links a package's dependencies next to it in the virtual store.
 	const binaryPackageLink = path.join(path.dirname(sdkDir), binaryPackageName);
 	if (!fs.existsSync(binaryPackageLink)) {
-		console.warn(`[claude-agent-sdk] ${binaryPackageName} is not installed; the build will not bundle the Claude agent SDK.`);
+		console.warn(`[${packageName}] ${scope}/${binaryPackageName} is not installed; the build will not bundle the ${sdkId} agent SDK.`);
 		return undefined;
 	}
 	const binaryPackageDir = fs.realpathSync(binaryPackageLink);
 
-	const copyPackage = (sourceDir: string, packageName: string) => gulp.src(`${sourceDir}/**`, { base: sourceDir, dot: true })
-		.pipe(rename(f => { f.dirname = path.join('agent-sdks', 'claude', 'node_modules', '@anthropic-ai', packageName, f.dirname!); }));
+	const copyPackage = (sourceDir: string, name: string) => gulp.src(`${sourceDir}/**`, { base: sourceDir, dot: true })
+		.pipe(rename(f => { f.dirname = path.join('agent-sdks', sdkId, 'node_modules', scope, name, f.dirname!); }));
 
 	return merge(
-		copyPackage(sdkDir, 'claude-agent-sdk'),
-		copyPackage(binaryPackageDir, binaryPackageName).pipe(util.setExecutableBit(['**/claude', '**/claude.exe']))
+		copyPackage(sdkDir, packageName),
+		copyPackage(binaryPackageDir, binaryPackageName).pipe(util.setExecutableBit(executables))
 	);
+}
+
+/** Bundles `@anthropic-ai/claude-agent-sdk`; see {@link getBundledAgentSdk}. */
+function getBundledClaudeAgentSdk(platform: string, arch: string): NodeJS.ReadWriteStream | undefined {
+	return getBundledAgentSdk('claude', '@anthropic-ai', 'claude-agent-sdk', platform, arch, ['**/claude', '**/claude.exe']);
+}
+
+/**
+ * Bundles `@openai/codex`; see {@link getBundledAgentSdk}. The agent host spawns
+ * `@openai/codex-<platform>-<arch>/vendor/<triple>/bin/codex[.exe]` directly
+ * (see `resolveCodexBinaryPath` in `src/vs/platform/agentHost/node/codex/codexSdk.ts`),
+ * which in turn runs the helpers next to it, the bundled `rg` and the voice host.
+ */
+function getBundledCodexSdk(platform: string, arch: string): NodeJS.ReadWriteStream | undefined {
+	return getBundledAgentSdk('codex', '@openai', 'codex', platform, arch, [
+		'**/vendor/*/bin/*',
+		'**/vendor/*/codex-path/*',
+		'**/vendor/*/codex-resources/*/bin/*',
+	]);
 }
 
 function packageTask(platform: string, arch: string, sourceFolderName: string, destinationFolderName: string, _opts?: { stats?: boolean }) {
@@ -234,10 +240,6 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 				json.date = readISODate(out);
 				json.checksums = checksums;
 				json.version = version;
-				json.copilotVersions = {
-					runtime: copilotRuntimeVersion,
-					sdk: getLockedPackageVersion('@microsoft/copilot-sdk'),
-				};
 				// Stamp agentSdks from the per-platform results file produced
 				// by `build/agent-sdk/produce.ts` (an earlier pipeline step).
 				// Local dev: file absent → empty → not stamped.
@@ -281,14 +283,10 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 			.pipe(filter(depFilterPattern))
 			.pipe(util.cleanNodeModules(path.join(import.meta.dirname, '.moduleignore')))
 			.pipe(util.cleanNodeModules(path.join(import.meta.dirname, `.moduleignore.${process.platform}`)));
-		ensureCopilotPlatformPackage(platform, arch);
-		const copilotRuntimePrebuilds = gulp.src(getCopilotRuntimePrebuildFiles(platform, arch), { base: '.', dot: true, allowEmpty: true });
 		ensureOSProxyResolverPlatformPackage(platform, arch);
 		const osProxyResolverPlatformPackage = gulp.src(getOSProxyResolverPlatformFiles(platform, arch), { base: '.', dot: true, allowEmpty: true });
-		// `cleanedDeps` has already dropped dot files; keep those of the platform packages, such as SDK plugin manifests.
-		const deps = merge(cleanedDeps, copilotRuntimePrebuilds, osProxyResolverPlatformPackage)
-			.pipe(filter(getCopilotExcludeFilter(platform, arch), { dot: true }))
-			.pipe(filter(getCopilotTgrepExcludeFilter(platform, arch), { dot: true }))
+		// `cleanedDeps` has already dropped dot files; keep those of the platform package.
+		const deps = merge(cleanedDeps, osProxyResolverPlatformPackage)
 			.pipe(filter(getRipgrepExcludeFilter(platform, arch), { dot: true }))
 			.pipe(filter(getFoundryLocalExcludeFilter(), { dot: true }))
 			.pipe(filter(getOSProxyResolverExcludeFilter(platform, arch), { dot: true }))
@@ -298,8 +296,6 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 			.pipe(createAsar(path.join(process.cwd(), 'node_modules'), [
 				'**/*.node',
 				'**/@vscode/ripgrep-universal/bin/**',
-				// The SDK runtime wrapper and native module must remain adjacent on disk.
-				'**/@microsoft/copilot-sdk-{darwin,linux,linuxmusl,win32}-*/**',
 				// The Dev Container CLI is spawned as an external Node process,
 				// so its bundled entrypoint must be available outside the ASAR.
 				'**/@devcontainers/cli/**',
@@ -339,9 +335,10 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 			sources,
 			deps
 		];
-		const claudeAgentSdk = getBundledClaudeAgentSdk(platform, arch);
-		if (claudeAgentSdk) {
-			mergeStreams.push(claudeAgentSdk);
+		for (const agentSdk of [getBundledClaudeAgentSdk(platform, arch), getBundledCodexSdk(platform, arch)]) {
+			if (agentSdk) {
+				mergeStreams.push(agentSdk);
+			}
 		}
 		let all = merge(...mergeStreams);
 
@@ -537,13 +534,12 @@ function patchWin32DependenciesTask(destinationFolderName: string) {
 
 	return async () => {
 		const versionedResourcesFolder = util.getVersionedResourcesFolder('win32', commit!);
+		// The bundled agent SDKs ship their vendors' signed binaries as they are.
+		const agentSdks = '**/resources/app/agent-sdks/**';
 		const deps = (await Promise.all([
-			glob('**/*.node', { cwd, ignore: 'extensions/node_modules/@parcel/watcher/**' }),
-			glob('**/rg.exe', { cwd }),
-			glob('**/tgrep.exe', { cwd }),
+			glob('**/*.node', { cwd, ignore: ['extensions/node_modules/@parcel/watcher/**', agentSdks] }),
+			glob('**/rg.exe', { cwd, ignore: agentSdks }),
 			glob('**/*explorer_command*.dll', { cwd }),
-			// TODO@anthonykim1 Remove once @microsoft/copilot-sdk ships MicrosoftAuthClientCore.dll (formerly OneAuthInterop.dll) with complete version information.
-			glob('**/MicrosoftAuthClientCore.dll', { cwd }),
 		])).flatMap(o => o);
 		const packageJson = JSON.parse(await fs.promises.readFile(path.join(cwd, versionedResourcesFolder, 'resources', 'app', 'package.json'), 'utf8'));
 		const product = JSON.parse(await fs.promises.readFile(path.join(cwd, versionedResourcesFolder, 'resources', 'app', 'product.json'), 'utf8'));

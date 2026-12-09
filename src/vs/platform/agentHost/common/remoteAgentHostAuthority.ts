@@ -61,7 +61,7 @@ export function resolveRemoteAgentHostEntryAuthority(entry: IRemoteAgentHostEntr
 /**
  * Resolves the primary and alternate `vscode-remote` authorities that share Workspace Trust
  * with a remote agent host entry. Returns `undefined` when the entry does not correspond to a
- * VS Code remote authority (e.g. WebSocket, Extension, or Cloud Sandbox).
+ * VS Code remote authority (e.g. WebSocket or Extension).
  *
  * For Dev Tunnels, trust always persists under `tunnel+<tunnelId>.<clusterId>` so distinct
  * tunnels sharing a display name (e.g. across accounts) never merge trust. Display-label

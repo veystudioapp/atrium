@@ -79,13 +79,13 @@ export function getAgentHostSessionPermissionOptions(agentProvider: string, poli
 				id: 'acceptEdits',
 				label: localize('sessionComparison.permissions.claude.acceptEdits', "Edits"),
 				description: localize('sessionComparison.permissions.claude.acceptEditsDescription', "Edits files without asking, and asks before anything else."),
-				isDefault: true,
 				locked: policyRestricted,
 				lockedReason: policyRestricted ? policyLockedReason() : undefined,
 			}, {
 				id: 'auto',
 				label: localize('sessionComparison.permissions.claude.auto', "Auto"),
 				description: localize('sessionComparison.permissions.claude.autoDescription', "Claude decides whether to ask for each tool operation."),
+				isDefault: true,
 				locked: policyRestricted,
 				lockedReason: policyRestricted ? policyLockedReason() : undefined,
 			}, {

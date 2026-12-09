@@ -40,9 +40,8 @@ export default new class NoPrivateAgentHostMetaImport implements CreateRule {
 		const importerMetadataPath = getMetadataPath(filename);
 		const importerPrivateDirectory = importerMetadataPath?.split('/')[0];
 
-		// Raw parsing/vector tests and the schema generator exercise the private wire format.
+		// Raw parsing/vector tests exercise the private wire format.
 		if (/(?:^|\/)test\//.test(relativeFilename)
-			|| relativeFilename === 'build/agentHost/generateCopilotMetadata.ts'
 			|| (importerMetadataPath !== undefined && !importerMetadataPath.includes('/') && importerMetadataPath.endsWith('.ts'))) {
 			return {};
 		}

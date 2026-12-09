@@ -58,10 +58,7 @@ import { IWorkbenchEnvironmentService } from '../../../../services/environment/c
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
-import { isCloudSandboxConnectionAddress } from './cloudSandboxConnectionCustomization.js';
 import { IRemoteAgentHostAuthenticationService } from './remoteAgentHostAuthentication.js';
-import { CloudSandboxModels } from './cloudSandboxModels.js';
-import { CLOUD_SANDBOX_AGENT_PROVIDER } from '../../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
 import { getAgentHostScenarioAutomationToken } from './remoteAgentHostAuthenticationResolver.js';
 
 Registry.as<IAsyncChatSessionActivationRegistry>(ChatSessionsExtensions.AsyncActivation).register({
@@ -260,7 +257,7 @@ export class RemoteAgentHostContribution extends Disposable implements IWorkbenc
 
 	private _reconcileConnections(): void {
 		const editorWindowHosts = this._isSessionsWindow ? undefined : this._editorWindowHostAddresses();
-		const currentConnections = this._remoteAgentHostService.connections.filter(connection => !editorWindowHosts || isCloudSandboxConnectionAddress(connection.address) || editorWindowHosts.has(connection.address));
+		const currentConnections = this._remoteAgentHostService.connections.filter(connection => !editorWindowHosts || editorWindowHosts.has(connection.address));
 		const connectedAddresses = new Set(
 			currentConnections
 				.filter(c => RemoteAgentHostConnectionStatus.isConnected(c.status) && c.clientId !== undefined)
@@ -359,8 +356,8 @@ export class RemoteAgentHostContribution extends Disposable implements IWorkbenc
 		const authority = agentHostAuthority(address);
 		store.add(this._agentHostFileSystemService.registerAuthority(authority, connection));
 
-		// The Agents window and the cloud sandbox contribution list their own sessions.
-		if (!this._isSessionsWindow && !isCloudSandboxConnectionAddress(address)) {
+		// The Agents window lists its own sessions.
+		if (!this._isSessionsWindow) {
 			connState.sessionList = store.add(this._instantiationService.createInstance(AgentHostSessionListStore, connection, { filterToWorkspace: false, connectionAuthority: authority }));
 		}
 
@@ -476,7 +473,6 @@ export class RemoteAgentHostContribution extends Disposable implements IWorkbenc
 			description: agent.description,
 			inputPlaceholder: customization?.inputPlaceholder?.(agent.provider),
 			icon: isCopilotAgentHostProvider(agent.provider) ? Codicon.copilot.id : undefined,
-			hideFromSessionTypePicker: !this._isSessionsWindow && isCloudSandboxConnectionAddress(address),
 			canDelegate: true,
 			requiresCustomModels: true,
 			supportsAutoModel: agentHostProviderSupportsAutoModel(agent.provider),
@@ -603,11 +599,6 @@ export class RemoteAgentHostContribution extends Disposable implements IWorkbenc
 		agentStore.add(toDisposable(() => connState.modelProviders.delete(agent.provider)));
 		agentStore.add(this._languageModelsService.registerLanguageModelProvider(vendor, modelProvider));
 		modelProvider.updateModels(agent.models);
-		if (isCloudSandboxConnectionAddress(address) && agent.provider === CLOUD_SANDBOX_AGENT_PROVIDER) {
-			// Sandbox runtimes can accept cloud-service models omitted from their AHP catalog.
-			const cloudModels = agentStore.add(this._instantiationService.createInstance(CloudSandboxModels, sessionType, vendor, modelProvider));
-			cloudModels.load();
-		}
 
 		this._logService.info(`[RemoteAgentHost] Registered agent ${agent.provider} from ${address} as ${sessionType}`);
 	}
@@ -731,9 +722,9 @@ export class RemoteAgentHostContribution extends Disposable implements IWorkbenc
 	/**
 	 * Build the `authenticate` callback for a connection. Host-agnostic by default (forwards the
 	 * request unchanged); a connection kind may inject a token transform via
-	 * {@link IRemoteAgentHostConnectionCustomizationService} — e.g. cloud sandbox connections, whose
-	 * host rejects plaintext bearers over the relay (`-32602`) and requires a Mission-Control-sealed
-	 * envelope. The transform owns fail-closed validation, so a raw token can never reach the host.
+	 * {@link IRemoteAgentHostConnectionCustomizationService}, such as one whose host requires a
+	 * sealed envelope over a relay. The transform owns fail-closed validation, so a raw token can
+	 * never reach the host.
 	 */
 	private _authenticateCallback(address: string, connection: IAgentConnection, reason?: AuthRequiredReason): (request: AuthenticateParams) => Promise<AuthenticateResult> {
 		const customization = this._connectionCustomizations.get(address);

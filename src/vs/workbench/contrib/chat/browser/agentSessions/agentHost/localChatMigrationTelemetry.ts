@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CLOUD_SANDBOX_TASK_SCHEME, isRemoteAgentHostSessionType } from '../../../../../../platform/agentHost/common/agentHostSessionType.js';
+import { isRemoteAgentHostSessionType } from '../../../../../../platform/agentHost/common/agentHostSessionType.js';
 import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
 import { SessionType } from '../../../common/chatSessionsService.js';
 
@@ -32,7 +32,6 @@ export type LocalChatMigrationTarget =
 	| typeof SessionType.AgentHostCopilot
 	| typeof SessionType.AgentHostClaude
 	| typeof SessionType.AgentHostCodex
-	| typeof CLOUD_SANDBOX_TASK_SCHEME
 	| 'remoteAgentHost'
 	| 'otherAgentHost';
 
@@ -42,7 +41,6 @@ export function getLocalChatMigrationTarget(sessionType: string): LocalChatMigra
 		case SessionType.AgentHostCopilot:
 		case SessionType.AgentHostClaude:
 		case SessionType.AgentHostCodex:
-		case CLOUD_SANDBOX_TASK_SCHEME:
 			return sessionType;
 	}
 	return isRemoteAgentHostSessionType(sessionType) ? 'remoteAgentHost' : 'otherAgentHost';

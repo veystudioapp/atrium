@@ -32,7 +32,6 @@ import { AgentHostIpcChannelTransport } from '../browser/agentHostIpcChannelTran
 import { AgentHostClientState, AgentHostProtocolClient } from '../browser/agentHostProtocolClient.js';
 import { AhpJsonlLogger } from '../common/ahpJsonlLogger.js';
 import { AGENT_HOST_CLIENT_COMMANDS_CHANNEL, AgentHostClientCommandsChannel } from '../common/agentHostClientCommandsChannel.js';
-import { AGENT_HOST_CLIENT_BYOK_LM_CHANNEL, AgentHostClientByokLmChannel, NullAgentHostClientByokLmChannel } from '../common/agentHostClientByokLmChannel.js';
 import { getAgentHostClientType } from '../common/agentHostClientInfo.js';
 import { AGENT_HOST_CLIENT_PROXY_CHANNEL, AgentHostClientProxyChannel } from '../common/agentHostClientProxyChannel.js';
 import { LOCAL_AGENT_HOST_RESOURCE_IDENTITY } from '../common/agentHostResourceService.js';
@@ -40,7 +39,6 @@ import { identityAgentHostResourceUriMapper } from '../common/agentHostUri.js';
 import { supportsAgentHostPluginManagement, supportsAgentHostCatalogManagement } from '../common/meta/agentHostCustomizationManagementMeta.js';
 import type { OtlpExportLogsParams } from '../common/state/protocol/channels-otlp/notifications.js';
 import { AgentHostStartupTelemetry } from '../common/agentHostStartupTelemetry.js';
-import { reviveConnectionDiagnosticError } from '../common/connectionDiagnostics.js';
 import type { IAgentHostMcpAuthenticationRequest } from '../common/agentHostExtensionProtocol.js';
 import type { IAgentHostSavedChat, IAgentHostSavedChatContinuation, IAgentHostSavedChatContinuationResult } from '../common/agentHostSavedChat.js';
 import type { AgentCanvasOpenAnswer, AgentCanvasOpenResult, AgentProvider, AgentSandboxCertificateOperation, IAgentCustomizationInstallationApplyRequest, IAgentCustomizationInstallationPreparation, IAgentSandboxRequirementsReport, IAgentSandboxRequirementsVerification } from '../common/agent.js';
@@ -81,8 +79,6 @@ import {
 	IAgentPluginInstallRequest,
 	IAgentManagedPluginRetryEntry,
 	IAgentPluginUninstallRequest,
-	type IMissionControlOptions,
-	type IMissionControlCredentialSealingRequest,
 	IAgentResolveSessionConfigParams,
 	IAgentSessionConfigCompletionsParams,
 	IAgentSessionMetadata,
@@ -396,11 +392,7 @@ export class LocalAgentHostServiceClient extends Disposable implements IAgentHos
 		const store = new DisposableStore();
 		try {
 			const client = store.add(new MessagePortClient(port, this.clientId));
-			registerAgentHostClientChannels(
-				client,
-				this._instantiationService,
-				this._logService,
-			);
+			registerAgentHostClientChannels(client, this._instantiationService);
 			this._clientStore.value = store;
 			return client;
 		} catch (error) {
@@ -988,26 +980,6 @@ export class LocalAgentHostServiceClient extends Disposable implements IAgentHos
 			getDelayedChannel(this._managementConnection.client().then(client => client.getChannel(AgentHostIpcChannels.Management)))
 		);
 	}
-
-	async configureMissionControl(options: IMissionControlOptions | undefined, withdrawingAccountId?: string): Promise<void> {
-		const result = await this._getManagementService().configureMissionControl(options, withdrawingAccountId);
-		if (result) {
-			throw reviveConnectionDiagnosticError(result.error);
-		}
-	}
-
-	sealMissionControlCredential(request: IMissionControlCredentialSealingRequest): Promise<string> {
-		return this._getManagementService().sealMissionControlCredential(request);
-	}
-
-	getMissionControlEnvironmentId(): Promise<string | undefined> {
-		return this._getManagementService().getMissionControlEnvironmentId();
-	}
-
-	getMissionControlEnvironmentName(): Promise<string | undefined> {
-		return this._getManagementService().getMissionControlEnvironmentName();
-	}
-
 }
 
 function hasSessionExtensions(config: IAgentCreateSessionConfig): boolean {
@@ -1026,15 +998,7 @@ function hasChatExtensions(options: IAgentCreateChatRequestOptions): boolean {
 export function registerAgentHostClientChannels(
 	client: IChannelServer,
 	instantiationService: IInstantiationService,
-	logService: ILogService,
 ): void {
 	client.registerChannel(AGENT_HOST_CLIENT_PROXY_CHANNEL, instantiationService.createInstance(AgentHostClientProxyChannel));
 	client.registerChannel(AGENT_HOST_CLIENT_COMMANDS_CHANNEL, instantiationService.createInstance(AgentHostClientCommandsChannel));
-
-	try {
-		client.registerChannel(AGENT_HOST_CLIENT_BYOK_LM_CHANNEL, instantiationService.createInstance(AgentHostClientByokLmChannel));
-	} catch (error) {
-		logService.warn(`${LOG_PREFIX} BYOK language-model bridge not registered for this window. ${error instanceof Error ? error.message : String(error)}`);
-		client.registerChannel(AGENT_HOST_CLIENT_BYOK_LM_CHANNEL, new NullAgentHostClientByokLmChannel());
-	}
 }

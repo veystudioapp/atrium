@@ -24,8 +24,7 @@ export function getAgentHostTcpSupport(connection: IAgentConnection | undefined,
 		return AgentHostTcpSupport.Unknown;
 	}
 	if (!connection.openTcpConnection
-		|| connection.clientConnectionKind === AgentHostClientConnectionKind.WebPubSub
-		|| connection.clientConnectionKind === AgentHostClientConnectionKind.MissionControl) {
+		|| connection.clientConnectionKind === AgentHostClientConnectionKind.WebPubSub) {
 		return AgentHostTcpSupport.Unsupported;
 	}
 	const initializeResult = connection.initializeResult.read(reader);

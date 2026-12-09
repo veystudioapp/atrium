@@ -13,15 +13,11 @@ import { localize } from '../../../../../../nls.js';
 import { readAgentModelNoticesMeta } from '../../../../../../platform/agentHost/common/agentModelNotices.js';
 import { isCopilotHydraFusionModelId } from '../../../../../../platform/agentHost/common/copilotCliConfig.js';
 import { COPILOT_CLI_AGENT_PROVIDER_ID } from '../../../../../../platform/agentHost/common/agent.js';
-import { CLOUD_SANDBOX_AGENT_PROVIDER } from '../../../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
-import { LOCAL_MODEL_SENTINEL_PROVIDER_NAME } from '../../../../../../platform/agentHost/common/localModel.js';
-import { readLocalModelRowMeta } from '../../../../../../platform/agentHost/common/meta/localModelStatus.js';
-import { ConfigPropertySchema, ConfigSchema, SessionModelInfo } from '../../../../../../platform/agentHost/common/state/sessionState.js';
+import { ConfigSchema, SessionModelInfo } from '../../../../../../platform/agentHost/common/state/sessionState.js';
 import { readAgentModelRouterRoutesMeta, readAgentModelRouterSwitchingMeta, readAgentModelAutoTierPromotionsMeta, readAgentModelAutoTiersMeta, isAgentModelFusion, readAgentModelFusionInlineChatTier, readAgentModelPricingMeta, type IAgentModelAutoTierPromotion, type IAgentModelAutoTiersMeta } from '../../../../../../platform/agentHost/common/meta/agentModelMeta.js';
 import { readAgentManagedModelDefaults, readAgentModelConfigurationDefaults } from '../../../../../../platform/agentHost/common/meta/agentModelConfigurationMeta.js';
 import { readAgentModelByokIdentifier } from '../../../../../../platform/agentHost/common/agentModelByokMeta.js';
 import { readAgentModelGroupId, readAgentModelSourceId } from '../../../../../../platform/agentHost/common/agentModelSource.js';
-import { parseByokModelSourceId } from '../../../../../../platform/agentHost/common/byokModelSource.js';
 import { getReasoningEffortDescription, getReasoningEffortLabel } from '../../../../../../platform/agentHost/common/reasoningEffort.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { isModelRouterRow, readModelRouterDescription, readModelRouterUri } from '../../../../../../platform/agentHost/common/modelRouter.js';
@@ -168,7 +164,6 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 				const matchingAdditional = m.id !== AUTO_RAW_MODEL_ID && additional?.provider === m.provider
 					&& modelGroup?.id === COPILOT_VENDOR_ID && this._modelGroupFor(additional)?.id === COPILOT_VENDOR_ID
 					? additional : undefined;
-				const cloudContextTier = matchingAdditional?.provider === CLOUD_SANDBOX_AGENT_PROVIDER ? matchingAdditional.configSchema?.properties.contextTier : undefined;
 				const pricing = {
 					...(matchingAdditional ? readAgentModelPricingMeta(matchingAdditional) : undefined),
 					...readAgentModelPricingMeta(m),
@@ -257,7 +252,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 							toolCalling: true,
 							agentMode: true,
 						},
-						configurationSchema: this._toLanguageModelConfigurationSchema(m.configSchema, isAuto ? readAgentModelAutoTiersMeta(m) : undefined, cloudContextTier),
+						configurationSchema: this._toLanguageModelConfigurationSchema(m.configSchema, isAuto ? readAgentModelAutoTiersMeta(m) : undefined),
 						...(configurationDefaultKeys !== undefined ? { configurationDefaultKeys } : {}),
 						managedModelDefaults: readAgentManagedModelDefaults(m),
 					},
@@ -344,8 +339,8 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 		return undefined;
 	}
 
-	/** Adapts host configuration, enriching only display text from matching Cloud tiers or missing effort labels. */
-	private _toLanguageModelConfigurationSchema(schema: ConfigSchema | undefined, autoTiers?: IAgentModelAutoTiersMeta, cloudContextTier?: ConfigPropertySchema): ILanguageModelConfigurationSchema | undefined {
+	/** Adapts host configuration, enriching only missing effort labels. */
+	private _toLanguageModelConfigurationSchema(schema: ConfigSchema | undefined, autoTiers?: IAgentModelAutoTiersMeta): ILanguageModelConfigurationSchema | undefined {
 		if (!schema) {
 			return undefined;
 		}
@@ -358,7 +353,6 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 			const effortDisplay = property.enumLabels === undefined && property.enumDescriptions === undefined
 				? AgentHostLanguageModelProvider._reasoningEffortDisplay(key, property.enum)
 				: undefined;
-			const contextLabels = key === 'contextTier' ? AgentHostLanguageModelProvider._cloudContextTierLabels(property, cloudContextTier) : undefined;
 
 			properties[key] = {
 				type: property.type,
@@ -366,7 +360,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 				description: property.description,
 				default: property.default,
 				enum: property.enum,
-				enumItemLabels: contextLabels ?? property.enumLabels ?? effortDisplay?.labels,
+				enumItemLabels: property.enumLabels ?? effortDisplay?.labels,
 				enumDescriptions: property.enumDescriptions ?? effortDisplay?.descriptions,
 				readOnly: property.readOnly,
 				group: AgentHostLanguageModelProvider._groupForConfigKey(key),
@@ -381,25 +375,6 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 			required: schema.required,
 			properties,
 		};
-	}
-
-	private static _cloudContextTierLabels(property: ConfigPropertySchema, catalog: ConfigPropertySchema | undefined): string[] | undefined {
-		if (property.type !== 'string' || !property.enum?.length || catalog?.type !== 'string') {
-			return undefined;
-		}
-		// TODO: Remove this display-only enrichment once hosts publish numeric context-tier labels.
-		const labels: string[] = [];
-		for (const value of property.enum) {
-			if (value !== 'default' && value !== 'long_context') {
-				return undefined;
-			}
-			const label = catalog.enumLabels?.[catalog.enum?.indexOf(value) ?? -1];
-			if (!label) {
-				return undefined;
-			}
-			labels.push(label);
-		}
-		return labels;
 	}
 
 	/** Adds the provider's unavailable tiers as disabled entries; enabled tiers missing from `enum` stay out. */
@@ -503,13 +478,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 	private _modelGroupFor(model: SessionModelInfo): ILanguageModelChatMetadata['modelGroup'] {
 		const explicitGroupId = readAgentModelGroupId(model);
 		const slash = model.id.indexOf('/');
-		// An on-device model's direct row is the harness's own model; its id's
-		// `vscode-on-device/` prefix names the sentinel provider that serves it,
-		// not a vendor the user added.
-		const isLocalModelRow = !!readLocalModelRowMeta(model) || model.id.startsWith(`${LOCAL_MODEL_SENTINEL_PROVIDER_NAME}/`);
-		// A VS Code BYOK provider group registered as a model source groups with its vendor, like the bridged copy of its models.
-		const byokSource = model.modelSourceId !== undefined ? parseByokModelSourceId(model.modelSourceId) : undefined;
-		const groupVendorId = explicitGroupId ?? byokSource?.vendor ?? (slash > 0 && !isLocalModelRow ? model.id.slice(0, slash) : model.provider);
+		const groupVendorId = explicitGroupId ?? (slash > 0 ? model.id.slice(0, slash) : model.provider);
 		if (!groupVendorId) {
 			return undefined;
 		}

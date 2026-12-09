@@ -127,9 +127,6 @@ export const agentHostPolicySupport: Readonly<Record<string, IAgentHostPolicySup
 	ChatDefaultModel: { status: 'enforced' },
 	// New Copilot sessions in both windows seed their mode and approvals from the effective value; the runtime still applies its own managed default.
 	ChatDefaultConfiguration: { status: 'enforced' },
-	ChatEditorPreferCopilotHarness: { status: 'enforced' },
-	ChatTemporaryDefaultToLocalHarness: { status: 'enforced' },
-	ChatAgentHostGitHubEnvironments: { status: 'enforced' },
 	// Policy-backed configuration gates both workbench presentation and the mirrored Agent Host root setting.
 	ChatCanvases: { status: 'enforced' },
 	// Mirrored into the root config of every host.
@@ -189,9 +186,6 @@ export const agentHostPolicySupport: Readonly<Record<string, IAgentHostPolicySup
 	EnableFeedback: { status: 'enforced' },
 	UpdateMode: { status: 'enforced' },
 	UpdateRestartWhenIdle: { status: 'enforced' },
-	// Windows setup, the Linux DEB/RPM scripts, and the `copilot` command on every platform read the
-	// policy themselves, so it applies to shells of every session type.
-	CopilotCliCommand: { status: 'enforced' },
 
 	// #endregion
 

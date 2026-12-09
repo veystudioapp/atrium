@@ -13,7 +13,7 @@ import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IOnboardingTryoutRunOptions, isOnboardingTryoutSource, OnboardingTryoutSource } from '../../../../platform/onboarding/common/onboardingTryoutHandoff.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
-import { IChatEntitlementService, chatRequiresSetup } from '../../../services/chat/common/chatEntitlementService.js';
+import { IChatEntitlementService } from '../../../services/chat/common/chatEntitlementService.js';
 import { onboardingScenarioRegistry } from '../common/onboardingRegistry.js';
 import { IOnboardingRunResult, IOnboardingScenario } from '../common/onboardingScenario.js';
 import { IOnboardingTryoutRunContext, IOnboardingTryoutScenario, IOnboardingTryoutService, IOnboardingTryoutUnavailable, onboardingTryoutPresentationRegistry, OnboardingTryoutAvailability, OnboardingTryoutResult, parseOnboardingTryoutArguments, RUN_ONBOARDING_TRYOUT_COMMAND_ID } from '../common/onboardingTryout.js';
@@ -144,23 +144,6 @@ export class OnboardingTryoutService extends Disposable implements IOnboardingTr
 				return {
 					kind: 'unavailable',
 					message: localize('onboarding.tryout.chatDisabledInWorkspace', "Chat is disabled in this workspace."),
-				};
-			}
-			if (chatRequiresSetup({
-				completed: !!sentiment.completed,
-				disabled: !!sentiment.disabled,
-				untrusted: !!sentiment.untrusted,
-				entitlement: this.chatEntitlementService.entitlement,
-				anonymous: this.chatEntitlementService.anonymous,
-				hasByokModels: this.chatEntitlementService.hasByokModels,
-			})) {
-				return {
-					kind: 'unavailable',
-					message: localize('onboarding.tryout.chatSetupRequired', "Set up Chat before trying this example."),
-					action: {
-						label: localize('onboarding.tryout.setUpChat', "Set Up Chat"),
-						command: { id: 'workbench.action.chat.triggerSetup' },
-					},
 				};
 			}
 		}

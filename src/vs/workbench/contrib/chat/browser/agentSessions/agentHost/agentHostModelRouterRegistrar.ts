@@ -108,7 +108,6 @@ function registersModelRouters(kind: AgentHostClientConnectionKind | undefined):
 		case undefined:
 		case AgentHostClientConnectionKind.Local:
 		case AgentHostClientConnectionKind.WebPubSub:
-		case AgentHostClientConnectionKind.MissionControl:
 		case AgentHostClientConnectionKind.Unknown:
 			return false;
 		default:

@@ -6,15 +6,12 @@
 import * as nls from '../../../../nls.js';
 import { AgentHostAutoArchiveMergedSessionsAfterDaysConfigKey, AgentHostAutoDeleteArchivedMergedSessionsAfterDaysConfigKey } from '../../../../platform/agentHost/common/agentHostSchema.js';
 import { AgentHostActiveAgentTitleGenerationSettingId, AgentHostDeferredTitleGenerationSettingId, AgentHostTitleGenerationSettingId } from '../../../../platform/agentHost/common/agentService.js';
-import { CopilotCliConfigKey, CopilotImageGenerationEnabledSettingId, CopilotImageGenerationModelSettingId } from '../../../../platform/agentHost/common/copilotCliConfig.js';
-import { migrateLegacyImageGenerationSetting } from '../../../../platform/agentHost/common/imageGenerationConfiguration.js';
 import { migrateLegacyTitleGenerationSettings } from '../../../../platform/agentHost/common/titleGenerationConfiguration.js';
-import { AGENTS_WINDOW_TITLE_BAR_ICONS_SETTING, AgentHostCopilotM365EnabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { AGENTS_WINDOW_TITLE_BAR_ICONS_SETTING } from '../../../../platform/chat/common/chatSettings.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationPropertySchema, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
-import product from '../../../../platform/product/common/product.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ConfigurationKeyValuePairs, Extensions as WorkbenchConfigurationExtensions, IConfigurationMigrationRegistry } from '../../../common/configuration.js';
-import { AGENT_SESSION_CLEANUP_SETTINGS_TAG, ChatConfiguration, ChatViewSessionsOpenChatIn, CopilotHarnessIntroductionMode, DEFAULT_AGENTS_HANDOFF_TIP_DELAY_SECONDS } from '../common/constants.js';
+import { AGENT_SESSION_CLEANUP_SETTINGS_TAG, ChatConfiguration, ChatViewSessionsOpenChatIn, DEFAULT_AGENTS_HANDOFF_TIP_DELAY_SECONDS } from '../common/constants.js';
 
 const legacyAutoArchiveMergedSessionsAfterDaysSetting = 'chat.agentSessions.autoArchiveMergedSessionsAfterDays';
 const legacyOpenSessionsInEditorSetting = 'chat.agentSessions.openInEditor';
@@ -59,26 +56,6 @@ export const agentsWindowHandoffConfigurationProperties = {
 		experiment: { mode: 'auto' },
 		deprecationMessage: nls.localize('chat.agentsParallelWorkBanner.deprecated', "Use chat.agentsWindowBanner.enabled instead."),
 	},
-	[ChatConfiguration.CopilotHarnessIntroductionMode]: {
-		type: 'string',
-		enum: [CopilotHarnessIntroductionMode.Off, CopilotHarnessIntroductionMode.NewSession, CopilotHarnessIntroductionMode.AfterRequest],
-		enumDescriptions: [
-			nls.localize('chat.copilotHarnessIntroduction.off', "Do not show the Copilot harness introduction."),
-			nls.localize('chat.copilotHarnessIntroduction.newSession', "Show the introduction when a new Copilot harness session starts."),
-			nls.localize('chat.copilotHarnessIntroduction.afterRequest', "Show the introduction after the first request is submitted in a new Copilot harness session."),
-		],
-		description: nls.localize('chat.copilotHarnessIntroduction.mode', "Controls when the introduction to the new Copilot experience is shown."),
-		default: product.quality === 'insider' ? CopilotHarnessIntroductionMode.NewSession : CopilotHarnessIntroductionMode.Off,
-		tags: ['experimental'],
-		experiment: { mode: 'auto' },
-	},
-	[ChatConfiguration.HarnessSwitchFeedbackSurveyEnabled]: {
-		type: 'boolean',
-		description: nls.localize('chat.harnessSwitchFeedbackSurvey.enabled', "Show a one-time feedback survey after switching from Copilot to Local."),
-		default: false,
-		tags: ['experimental'],
-		experiment: { mode: 'auto' },
-	},
 	[ChatConfiguration.AgentsHandoffTipDelaySeconds]: {
 		type: 'number',
 		minimum: 0,
@@ -112,15 +89,6 @@ for (const key of [ChatConfiguration.AgentsParallelWorkBannerEnabled, ChatConfig
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
 	id: 'chat',
 	properties: {
-		[AgentHostCopilotM365EnabledSettingId]: {
-			type: 'boolean',
-			markdownDescription: nls.localize('chat.agentHost.copilot.m365.enabled', "Enable Microsoft 365 Copilot access and account choice for Copilot Agent Host sessions. When disabled, Microsoft sign-in continues to use GitHub Copilot only.\n\nChanging this setting requires restarting VS Code. It does not switch your active account or service; sign out and sign back in to change accounts."),
-			default: false,
-			scope: ConfigurationScope.APPLICATION,
-			tags: ['experimental', 'advanced'],
-			experiment: { mode: 'startup' },
-			agentHost: { key: CopilotCliConfigKey.M365Enabled },
-		},
 		[AGENTS_WINDOW_TITLE_BAR_ICONS_SETTING]: {
 			type: 'boolean',
 			description: nls.localize('chat.agentsWindowTitleBarIcons.enabled', "Controls whether the Open in Agents and Open in Editor title-bar buttons use the VS Code codicon designs instead of the branded icons."),
@@ -213,16 +181,3 @@ for (const key of [AgentHostDeferredTitleGenerationSettingId, AgentHostActiveAge
 		},
 	}]);
 }
-
-Registry.as<IConfigurationMigrationRegistry>(WorkbenchConfigurationExtensions.ConfigurationMigration).registerConfigurationMigrations([{
-	key: CopilotImageGenerationEnabledSettingId,
-	includeApplication: true,
-	migrateFn: (value, accessor) => {
-		const pairs: ConfigurationKeyValuePairs = [[CopilotImageGenerationEnabledSettingId, { value: undefined }]];
-		const model = migrateLegacyImageGenerationSetting(value);
-		if (model !== undefined && accessor(CopilotImageGenerationModelSettingId) === undefined) {
-			pairs.push([CopilotImageGenerationModelSettingId, { value: model }]);
-		}
-		return pairs;
-	},
-}]);

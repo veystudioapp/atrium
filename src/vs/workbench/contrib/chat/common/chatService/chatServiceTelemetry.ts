@@ -198,10 +198,6 @@ export type ChatProviderInvokedEvent = ChatSessionModeEvent & {
 	harness: string | undefined;
 	sessionTypeSelectionReason: string | undefined;
 	isVirtualWorkspace: boolean;
-	settingDefaultToCopilotHarness: boolean;
-	settingPreferCopilotHarness: boolean;
-	settingLocalAgentEnabled: boolean;
-	settingCopilotHarnessIntroductionMode: string;
 };
 
 export type ChatProviderInvokedClassification = ChatSessionModeClassification & {
@@ -231,10 +227,6 @@ export type ChatProviderInvokedClassification = ChatSessionModeClassification & 
 	harness: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'For remote agent host sessions, the underlying harness/provider (e.g. copilotcli, claude, codex) so remote activity can be split by harness. Undefined for non-remote sessions.' };
 	sessionTypeSelectionReason: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Why the session type was selected when the session was created. Undefined for restored or reused sessions.' };
 	isVirtualWorkspace: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'Whether the chat request was made in a virtual workspace.' };
-	settingDefaultToCopilotHarness: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'The effective value of the chat.defaultToCopilotHarness setting when the request started.' };
-	settingPreferCopilotHarness: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'The effective value of the chat.editor.preferCopilotHarness setting when the request started.' };
-	settingLocalAgentEnabled: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'The effective value of the chat.editor.localAgent.enabled setting when the request started.' };
-	settingCopilotHarnessIntroductionMode: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The effective Copilot harness introduction experiment mode when the request started.' };
 	owner: 'roblourens';
 	comment: 'Provides insight into the performance of Chat agents.';
 };
@@ -362,10 +354,6 @@ export class ChatRequestTelemetry {
 		options: IChatSendRequestOptions | undefined;
 		enableCommandDetection: boolean;
 		isVirtualWorkspace: boolean;
-		settingDefaultToCopilotHarness: boolean;
-		settingPreferCopilotHarness: boolean;
-		settingLocalAgentEnabled: boolean;
-		settingCopilotHarnessIntroductionMode: string;
 	},
 		@ITelemetryService private readonly telemetryService: ITelemetryService,
 		@ILanguageModelsService private readonly languageModelsService: ILanguageModelsService,
@@ -429,10 +417,6 @@ export class ChatRequestTelemetry {
 			harness: isRemoteAgentHostSessionType(getChatSessionType(this.opts.sessionResource)) ? provider : undefined,
 			isAgentHostSession: getIsAgentHostSessionForTelemetry(this.opts.sessionResource),
 			isVirtualWorkspace: this.opts.isVirtualWorkspace,
-			settingDefaultToCopilotHarness: this.opts.settingDefaultToCopilotHarness,
-			settingPreferCopilotHarness: this.opts.settingPreferCopilotHarness,
-			settingLocalAgentEnabled: this.opts.settingLocalAgentEnabled,
-			settingCopilotHarnessIntroductionMode: this.opts.settingCopilotHarnessIntroductionMode,
 		});
 	}
 

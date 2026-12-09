@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { TelemetryConfig } from '@microsoft/copilot-sdk';
 import type { URI } from '../../../../base/common/uri.js';
 import { createDecorator } from '../../../instantiation/common/instantiation.js';
 import { IAgentSessionComparisonMetadata } from '../state/sessionState.js';
@@ -12,10 +11,10 @@ import type { IChatUserInteractionTiming } from '../../../otel/common/chatUserIn
 
 
 /**
- * Lean service that wires the @microsoft/copilot-sdk telemetry hook to either:
+ * Lean service that wires the agent SDKs' telemetry to either:
  *
  *  - **External-only mode**: pass user-configured exporter settings straight through
- *    so the SDK's spawned CLI exports OTel data directly to the user's sink.
+ *    so the SDK's spawned process exports OTel data directly to the user's sink.
  *  - **DB mode** (`COPILOT_OTEL_DB_SPAN_EXPORTER_ENABLED=true`): point the SDK at a
  *    loopback OTLP/HTTP receiver, persist all spans into a local SQLite store, and
  *    optionally fan-out to a user-configured external sink as well.
@@ -68,13 +67,6 @@ export interface IAgentHostOTelService {
 	emitFirstResponse(diagnostic: IAgentHostFirstResponseDiagnostic): void;
 	emitUserInteraction(timing: IChatUserInteractionTiming): void;
 
-	/**
-	 * Returns the telemetry config to hand to `new CopilotClient({ telemetry })`,
-	 * starting the loopback receiver + store on first call when in DB mode.
-	 * Resolves to `undefined` when telemetry is disabled.
-	 */
-	getSdkTelemetryConfig(): Promise<TelemetryConfig | undefined>;
-
 	/** Resolve provider-neutral native SDK destinations. Logs and metrics always
 	 * use {@link IAgentHostNativeOTelConfig.external}; only traces use the DB loopback. */
 	getNativeSdkTelemetryConfig(): Promise<IAgentHostNativeOTelConfig | undefined>;
@@ -122,7 +114,6 @@ export const NullAgentHostOTelService: IAgentHostOTelService = {
 	emitTurnTiming: () => { },
 	emitFirstResponse: () => { },
 	emitUserInteraction: () => { },
-	getSdkTelemetryConfig: async () => undefined,
 	getNativeSdkTelemetryConfig: async () => undefined,
 	getSessionTraceContext: () => undefined,
 	setSessionComparisonMetadata: () => { },

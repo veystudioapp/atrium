@@ -12,10 +12,7 @@ import { IAgentHostConnectionsService, LOCAL_AGENT_HOST_SCHEME_PREFIX } from '..
 import { findRemoteAgentHostSessionTypeAuthority, isRemoteAgentHostSessionType } from '../../../../../platform/agentHost/common/agentHostSessionType.js';
 import { localize } from '../../../../../nls.js';
 import { agentHostAuthority, toAgentHostUri } from '../../../../../platform/agentHost/common/agentHostUri.js';
-import { IAgentConnection, IAgentHostService } from '../../../../../platform/agentHost/common/agentService.js';
-import { AgentHostClientConnectionKind } from '../../../../../platform/agentHost/common/agentHostTelemetry.js';
-import { MISSION_CONTROL_AHP_LOG_ID } from '../../../../../platform/agentHost/common/missionControlEnvironment.js';
-import { readAgentHostAhpLogDirectory } from '../../../../../platform/agentHost/common/meta/agentHostDebugLogsMeta.js';
+import { IAgentHostService } from '../../../../../platform/agentHost/common/agentService.js';
 import { AGENT_HOST_LOG_OUTPUT_CHANNEL_ID, IRemoteAgentHostConnectionInfo, IRemoteAgentHostService, remoteAgentHostLogOutputChannelId } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IEnvironmentService } from '../../../../../platform/environment/common/environment.js';
@@ -54,7 +51,7 @@ export interface ICopilotLogFile {
 export const enum AgentHostLogSourceKind {
 	/** The Copilot CLI `events.jsonl` model/conversation stream. */
 	Events = 'events',
-	/** The AHP JSON-RPC wire log, owned by the window or Mission Control host. */
+	/** The AHP JSON-RPC wire log, owned by the window. */
 	WireLog = 'wire',
 	/** The Copilot SDK process logs under `<COPILOT_HOME>/logs`. */
 	CliLog = 'cliLog',
@@ -167,11 +164,8 @@ export async function enumerateAgentHostLogSources(
 	}
 
 	// 2. Existing AHP wire log(s). The setting controls logger creation, not whether historical files remain discoverable.
-	const connection = remoteAddress ? remoteAgentHostService.getConnection(remoteAddress) : undefined;
-	const hostWireDirectory = connection?.clientConnectionKind === AgentHostClientConnectionKind.MissionControl
-		? getAgentHostWireLogDirectory(connection) : undefined;
-	const ahpLogId = hostWireDirectory ? MISSION_CONTROL_AHP_LOG_ID : isLocal ? agentHostService.clientId : remoteAddress;
-	const wireFiles = await listAgentHostWireLogFiles(fileService, hostWireDirectory ?? joinPath(environmentService.logsHome, 'ahp'), ahpLogId, services.logService);
+	const ahpLogId = isLocal ? agentHostService.clientId : remoteAddress;
+	const wireFiles = await listAgentHostWireLogFiles(fileService, joinPath(environmentService.logsHome, 'ahp'), ahpLogId, services.logService);
 	wireFiles.forEach((file, index) => {
 		sources.push({
 			id: `wire:${file.resource.toString()}`,
@@ -292,11 +286,6 @@ export async function readAgentHostLogSourceContent(
 			return tailString(combined, capBytes);
 		}
 	}
-}
-
-export function getAgentHostWireLogDirectory(connection: IAgentConnection): URI | undefined {
-	const directory = readAgentHostAhpLogDirectory(connection.initializeResult.get());
-	return directory ? connection.resourceUris.fromAgentHost(directory) : undefined;
 }
 
 export async function listAgentHostWireLogFiles(

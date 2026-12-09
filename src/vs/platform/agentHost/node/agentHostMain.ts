@@ -15,10 +15,9 @@ import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import * as os from 'os';
 import { writeSync } from 'fs';
-import { SymlinkSupport } from '../../../base/node/pfs.js';
 import { getHeapStatistics } from 'node:v8';
 import * as inspector from 'inspector';
-import { AgentHostClaudeAgentEnabledEnvVar, AgentHostClaudeSdkRootEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
+import { AgentHostClaudeAgentEnabledEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
 import { AgentHostCodexEnabledConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { AGENT_HOST_ENDPOINT_REGISTRY_SCHEMA_VERSION, IAgentHostEndpointMetadata } from '../common/agentHostEndpointRegistry.js';
 import { PROTOCOL_VERSION } from '../common/state/protocol/version/registry.js';
@@ -36,11 +35,9 @@ import { createCodexProviderConfiguration } from './codex/codexProviderConfigura
 import { AgentHostClientCommandsRegistry } from './agentHostClientCommandsRegistry.js';
 import { AGENT_HOST_CLIENT_COMMANDS_CHANNEL, createAgentHostClientCommandsConnection } from '../common/agentHostClientCommandsChannel.js';
 import { IAgentHostProxyResolver } from './agentHostProxyResolver.js';
-import { IAgentSdkDownloader, type IAgentSdkDownloadProgress } from './agentSdkDownloader.js';
+import { applyBundledAgentSdkRoots, IAgentSdkDownloader, type IAgentSdkDownloadProgress } from './agentSdkDownloader.js';
 import { IAgentHostProviderService } from './agentHostProviderService.js';
-import { ProtocolServerHandler, type IProtocolServerGitHubEnvironment } from './protocolServerHandler.js';
-import { formatMissionControlEnvironmentName, getMissionControlEnvironmentName, MissionControlHost } from './missionControl/missionControlHost.js';
-import { MissionControlClientRegistration } from './missionControl/missionControlClientRegistration.js';
+import { ProtocolServerHandler } from './protocolServerHandler.js';
 import { WebSocketProtocolServer } from './webSocketTransport.js';
 import { MessagePortProtocolServer } from './messagePortProtocolServer.js';
 import { cleanupLocalAgentHostEndpointMetadataSync, cleanupLocalAgentHostEndpointSocketSync, createLocalAgentHostEndpointMetadata, prepareLocalAgentHostEndpointSocketDirectory, publishLocalAgentHostEndpointMetadata, type ILocalAgentHostEndpointMetadata } from './localAgentHostMetadata.js';
@@ -167,14 +164,10 @@ async function startAgentHost(): Promise<void> {
 	}
 	logService.info('Agent Host process started successfully');
 
-	// Built apps may bundle the Claude agent SDK (see `getBundledClaudeAgentSdk`
-	// in `build/gulpfile.vscode.ts`). Use it unless an explicit root is set.
-	if (environmentService.isBuilt && !process.env[AgentHostClaudeSdkRootEnvVar]) {
-		const bundledClaudeSdkRoot = join(environmentService.appRoot, 'agent-sdks', 'claude');
-		if (await SymlinkSupport.existsDirectory(bundledClaudeSdkRoot)) {
-			process.env[AgentHostClaudeSdkRootEnvVar] = bundledClaudeSdkRoot;
-			logService.info(`Using bundled Claude agent SDK at ${bundledClaudeSdkRoot}`);
-		}
+	// Built apps bundle the Claude and Codex agent SDKs (see `getBundledAgentSdk`
+	// in `build/gulpfile.vscode.ts`). Use them unless an explicit root is set.
+	if (environmentService.isBuilt) {
+		await applyBundledAgentSdkRoots(environmentService.appRoot, [ClaudeSdkPackage, CodexSdkPackage], logService);
 	}
 
 	// Create the real service implementation that lives in this process
@@ -249,16 +242,14 @@ async function startAgentHost(): Promise<void> {
 		markStartupPhase('providers');
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
-		//     forwarded as an env var by the starters). Claude defaults to on.
-		//     Codex defaults to on outside Stable and off in Stable; if a starter
-		//     does not forward its resolved value, the host fallback is off.
-		//  2. The SDK being reachable. Claude is a devDependency of this repo
-		//     so the bare-import path in `ClaudeAgentSdkService._loadSdk`
-		//     always succeeds in dev; in built products the SDK ships via
-		//     `product.agentSdks.claude` and the downloader handles it. Codex
-		//     is likewise a devDependency, so `CodexAgent._resolveSdkRoot`
-		//     resolves it from `node_modules` in dev; built products use the
-		//     env-var override or a `product.agentSdks.codex` entry.
+		//     forwarded as an env var by the starters). Both default to on, and
+		//     so does the host fallback when a starter does not forward a value.
+		//  2. The SDK being reachable. Claude and Codex are devDependencies of
+		//     this repo, so `ClaudeAgentSdkService._loadSdk` and
+		//     `CodexAgent._resolveSdkRoot` resolve them from `node_modules` in
+		//     dev. Built products use the SDKs bundled under `agent-sdks/`
+		//     (applied above as env-var overrides), an explicit env-var
+		//     override, or a `product.agentSdks.<id>` entry.
 		// If either gate fails, the provider is not registered and never appears
 		// in the agent picker (matches the pre-CDN UX exactly).
 		if (isAgentEnabled(process.env[AgentHostClaudeAgentEnabledEnvVar], true) && (!environmentService.isBuilt || agentSdkDownloader.isAvailable(ClaudeSdkPackage))) {
@@ -273,7 +264,7 @@ async function startAgentHost(): Promise<void> {
 				if (codexRegistered) {
 					return;
 				}
-				const enabledByEnv = isAgentEnabled(process.env[AgentHostCodexAgentEnabledEnvVar], false);
+				const enabledByEnv = isAgentEnabled(process.env[AgentHostCodexAgentEnabledEnvVar], true);
 				const enabledByRootConfig = agentConfigurationService.getRootValue(platformRootSchema, AgentHostCodexEnabledConfigKey) === true;
 				if (enabledByEnv || enabledByRootConfig) {
 					codexRegistered = true;
@@ -337,13 +328,11 @@ async function startAgentHost(): Promise<void> {
 	// Expose dynamic bridge client count to the parent process via a non-protocol
 	// management IPC channel.
 	const connectionCountEmitter = disposables.add(new Emitter<number>());
-	const githubEnvironmentRegisteredEmitter = disposables.add(new Emitter<boolean>());
 	let dynamicSocketInfo: IAgentHostSocketInfo | undefined;
 	const configuredWebSocketServer = new DeferredPromise<void>();
 	const clientConnections = instantiationService.invokeFunction(accessor => accessor.get(IAgentHostClientConnectionService));
 	const connectionTrackerService: IConnectionTrackerService = {
 		onDidChangeConnectionCount: connectionCountEmitter.event,
-		onDidChangeGitHubEnvironmentRegistered: githubEnvironmentRegisteredEmitter.event,
 		onDidChangeRemoteDeviceCount: clientConnections.onDidChangeRemoteDeviceCount,
 		getRemoteDeviceCount: async () => clientConnections.getRemoteDeviceCount(),
 		waitForConfiguredWebSocketServer: () => configuredWebSocketServer.p,
@@ -439,32 +428,15 @@ async function startAgentHost(): Promise<void> {
 		},
 	};
 	markStartupPhase('management');
-	const missionControl = protocolIngressDisposables.add(instantiationService.createInstance(MissionControlHost, {
-		hostLaunchKind,
-		clientFileSystemProvider,
-		trackProtocolHandler: handler => {
-			protocolHandlers.push(handler);
-			return toDisposable(() => {
-				protocolHandlers.splice(protocolHandlers.indexOf(handler), 1);
-				handler.dispose();
-			});
-		},
-	}));
 	const management = instantiationService.createInstance(
 		AgentHostManagementService,
 		agentService,
 		connectionTrackerService,
 		async () => {
-			try {
-				await missionControl.environment.configure(undefined);
-			} catch (error) {
-				logService.error('[AgentHost] Failed to unregister Mission Control environment', error);
-			}
 			protocolIngressDisposables.dispose();
 			await Promise.all(protocolHandlers.map(handler => handler.whenIdle()));
 		},
 	);
-	management.setMissionControl(missionControl.environment);
 	server.registerChannel(AgentHostIpcChannels.Management, ProxyChannel.fromService(management, disposables));
 	if (!(server instanceof UtilityProcessServer)) {
 		// No client of this channel watches the device count, so emissions must not accumulate before one listens.
@@ -586,20 +558,6 @@ async function startAgentHost(): Promise<void> {
 		}
 	}
 
-	// Remote hosts let a directly connected client share them as a GitHub
-	// environment; the desktop host shares itself through trusted local IPC.
-	let githubEnvironment: IProtocolServerGitHubEnvironment | undefined;
-	if (hostLaunchKind === AgentHostLaunchKind.VSCodeCLI) {
-		const wslDistro = process.env['WSL_DISTRO_NAME'];
-		const registration = protocolIngressDisposables.add(new MissionControlClientRegistration(missionControl.environment, {
-			homeDirectory: os.homedir(),
-			...(wslDistro ? { name: getMissionControlEnvironmentName(productService, `${wslDistro} on ${os.hostname()}`) } : {}),
-			formatClientName: name => formatMissionControlEnvironmentName(productService, name),
-		}));
-		protocolIngressDisposables.add(registration.onDidChangeRegistered(registered => githubEnvironmentRegisteredEmitter.fire(registered)));
-		githubEnvironment = registration;
-	}
-
 	// Parent-configured WebSocket ingress also serves standalone clients.
 	const configuredWebSocketServerStart = startWebSocketServer(
 		agentService,
@@ -613,7 +571,6 @@ async function startAgentHost(): Promise<void> {
 		hostLaunchKind,
 		count => connectionCountEmitter.fire(count),
 		handler => protocolHandlers.push(handler),
-		githubEnvironment,
 		() => {
 			logService.info('[AgentHost] Restarting at a client\'s request');
 			void management.shutdown({ restart: true }).catch(error => logService.error('[AgentHost] Shutdown before restart failed', error))
@@ -715,7 +672,6 @@ async function startWebSocketServer(
 	hostLaunchKind: AgentHostLaunchKind,
 	onConnectionCountChanged: (count: number) => void,
 	onProtocolHandlerCreated: (handler: ProtocolServerHandler) => void,
-	githubEnvironment: IProtocolServerGitHubEnvironment | undefined,
 	requestRestart: () => void,
 ): Promise<void> {
 	const port = process.env['VSCODE_AGENT_HOST_PORT'];
@@ -764,7 +720,6 @@ async function startWebSocketServer(
 			terminalCommandPrefix: BANG_COMMAND_PREFIX,
 			otlpLogEmitter,
 			requestRestart,
-			...(githubEnvironment ? { githubEnvironment } : {}),
 		},
 		clientFileSystemProvider,
 	));

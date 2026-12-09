@@ -5,7 +5,7 @@
 
 import { localize } from '../../../../../nls.js';
 import { equals, stableStringify } from '../../../../../base/common/objects.js';
-import { AutomationTrigger, AutomationTriggerDefinition } from '../../../../../platform/github/common/missionControl/automations.js';
+import { AutomationTrigger, AutomationTriggerDefinition } from './automation.js';
 
 export interface IAutomationTriggerField {
 	readonly name: string;
