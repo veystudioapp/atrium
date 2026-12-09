@@ -17,7 +17,7 @@ import { asCssVariable } from '../../../../../platform/theme/common/colorUtils.j
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
 import { ChatConfiguration, ChatProgressAnimation } from '../../common/constants.js';
 import { chatWorkingProgressInsidersIconForeground, chatWorkingProgressStableIconForeground } from '../../common/widget/chatColors.js';
-import { CHAT_WORKING_LOGO_DRAW_PAINT_ORDER, ChatWorkingLogoDrawBand, chatWorkingLogoDrawDuration, chatWorkingLogoFacePaths, getChatWorkingLogoDrawFrame } from './chatWorkingLogoDraw.js';
+import { CHAT_WORKING_LOGO_DRAW_PAINT_ORDER, ChatWorkingLogoDrawBand, chatWorkingLogoDrawDuration, chatWorkingLogoDrawMaskAttributes, chatWorkingLogoDrawMaskBounds, chatWorkingLogoFacePaths, chatWorkingLogoViewBox, getChatWorkingLogoDrawFrame } from './chatWorkingLogoDraw.js';
 import { acquireChatWorkingLogoAtlas, getChatWorkingLogoAtlasKeyframes, hasChatWorkingLogoAtlas, loadChatWorkingLogoAtlasImage } from './chatWorkingLogoAtlas.js';
 import './media/chatWorkingLogo.css';
 
@@ -68,7 +68,7 @@ function observeVisibility(element: HTMLElement, onDidChange: (visible: boolean)
 	});
 }
 
-/** Plays the product mark from a shared 120 Hz atlas, with a 60 Hz SVG fallback and static reduced-motion artwork. */
+/** Plays the Atrium mark from a shared 120 Hz atlas, with a 60 Hz SVG fallback and static reduced-motion artwork. */
 export class ChatWorkingLogo extends Disposable {
 	readonly domNode: HTMLElement;
 	readonly drawDurationMs = chatWorkingLogoDrawDuration;
@@ -121,7 +121,7 @@ export class ChatWorkingLogo extends Disposable {
 		this.isMotionReducedOverride = animationOptions.isMotionReduced;
 
 		const wrapper = append(this.domNode, $('span.chat-working-logo-face'));
-		wrapper.appendChild($.SVG<SVGSVGElement>('svg', { viewBox: '6 6 84 84', width: '100%', height: '100%', focusable: 'false' },
+		wrapper.appendChild($.SVG<SVGSVGElement>('svg', { viewBox: chatWorkingLogoViewBox, width: '100%', height: '100%', focusable: 'false' },
 			...chatWorkingLogoFacePaths.map(path => $.SVG<SVGPathElement>('path', { d: path, fill: 'currentColor' }))));
 		const visibilityObserver: typeof observeVisibility = animationOptions.observeVisibility ?? observeVisibility;
 		this._register(visibilityObserver(this.domNode, visible => {
@@ -310,18 +310,11 @@ export class ChatWorkingLogo extends Disposable {
 			const band = CHAT_WORKING_LOGO_DRAW_PAINT_ORDER[index];
 			const maskPath = $.SVG<SVGPathElement>('path', {
 				class: `chat-working-logo-draw-band chat-working-logo-draw-band-${band}`,
-				fill: '#fff',
-				stroke: '#fff',
-				'stroke-width': '4',
-				'stroke-linejoin': 'round',
-				transform: 'translate(6 6) scale(0.84)',
+				...chatWorkingLogoDrawMaskAttributes[band],
 			});
 			const mask = $.SVG<SVGMaskElement>('mask', {
 				id: `chat-working-logo-draw-mask-${maskId}-${band}`,
-				x: '0',
-				y: '0',
-				width: '96',
-				height: '96',
+				...chatWorkingLogoDrawMaskBounds,
 				maskUnits: 'userSpaceOnUse',
 				'mask-type': 'alpha',
 			}, maskPath);
@@ -337,7 +330,7 @@ export class ChatWorkingLogo extends Disposable {
 		}
 		const wrapper = append(this.domNode, $('span.chat-working-logo-draw-container'));
 		wrapper.appendChild($.SVG<SVGSVGElement>('svg', {
-			viewBox: '6 6 84 84',
+			viewBox: chatWorkingLogoViewBox,
 			width: '100%',
 			height: '100%',
 			focusable: 'false',
