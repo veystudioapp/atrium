@@ -4116,7 +4116,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			this._modelConfigStore.onDidChange,
 		);
 		this.contextUsageWidgetContainer.appendChild(this.contextUsageWidget.domNode);
-		this.planUsageWidget = this._register(this.instantiationService.createInstance(ClaudePlanUsageWidget));
+		this.planUsageWidget = this._register(this.instantiationService.createInstance(ClaudePlanUsageWidget, () => this._widget?.viewModel?.model.sessionResource));
 		this.contextUsageWidgetContainer.prepend(this.planUsageWidget.domNode);
 		this.planUsageWidget.setVisible(this._usesCompactModelMenu());
 

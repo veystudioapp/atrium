@@ -10,13 +10,18 @@ import { disposableTimeout } from '../../../../../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Codicon } from '../../../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
+import type { URI } from '../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
-import { CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, getClaudePlanUsageHeadline, readClaudePlanUsage, type IClaudePlanUsage, type IClaudePlanUsageWindow } from '../../../../../../platform/agentHost/common/meta/claudePlanUsage.js';
+import { CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, getClaudePlanUsageHeadline, readClaudePlanUsage, type IClaudePlanUsage, type IClaudePlanUsageRequest, type IClaudePlanUsageWindow } from '../../../../../../platform/agentHost/common/meta/claudePlanUsage.js';
+import { IAgentHostConnectionsService } from '../../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IAgentHostService } from '../../../../../../platform/agentHost/common/agentService.js';
+import { CLAUDE_DEFAULT_ACCOUNT, ClaudeSessionConfigKey } from '../../../../../../platform/agentHost/common/claudeSessionConfigKeys.js';
 import { ActionType } from '../../../../../../platform/agentHost/common/state/sessionActions.js';
 import { ROOT_STATE_URI } from '../../../../../../platform/agentHost/common/state/sessionState.js';
 import { IHoverService } from '../../../../../../platform/hover/browser/hover.js';
+import { getAgentHostSessionConfig } from '../../agentSessions/agentHost/applyAgentHostSessionConfig.js';
+import { IAgentHostUntitledProvisionalSessionService } from '../../agentSessions/agentHost/agentHostUntitledProvisionalSessionService.js';
 
 /** A usage this old is asked again when the meter is shown; a turn ending asks regardless. */
 const STALE_AFTER_MS = 60_000;
@@ -30,6 +35,7 @@ const $ = dom.$;
  * The composer's meter of the claude.ai plan's rate limits, beside the context usage: a gauge, the five-hour window
  * (or the fullest one) as a bar and a percent, and a panel on click with every window, when it resets, and Refresh.
  * Shown in Claude chats only, and only once the CLI has answered: a meter at 0% would claim a window nobody measured.
+ * Measures the account the chat runs on, and asks again when the chat's account changes.
  */
 export class ClaudePlanUsageWidget extends Disposable {
 
@@ -43,13 +49,18 @@ export class ClaudePlanUsageWidget extends Disposable {
 	private readonly _detailsDisposables = this._register(new DisposableStore());
 
 	private _usage: IClaudePlanUsage | undefined;
+	/** The chat's account, as its `account` configuration names it. */
+	private _account = CLAUDE_DEFAULT_ACCOUNT;
 	private _visible = false;
 	private _refreshing = false;
 	private readonly _refreshGiveUp = this._register(new MutableDisposable());
 
 	constructor(
+		private readonly _getSessionResource: () => URI | undefined,
 		@IAgentHostService private readonly _agentHostService: IAgentHostService,
 		@IHoverService private readonly _hoverService: IHoverService,
+		@IAgentHostUntitledProvisionalSessionService private readonly _provisionalService: IAgentHostUntitledProvisionalSessionService,
+		@IAgentHostConnectionsService private readonly _connectionsService: IAgentHostConnectionsService,
 	) {
 		super();
 		this.domNode = $('.chat-plan-usage-widget', { role: 'button', tabIndex: 0, 'aria-haspopup': 'dialog' });
@@ -72,22 +83,53 @@ export class ClaudePlanUsageWidget extends Disposable {
 			}
 		}));
 
-		const bindRootState = () => {
-			const state = this._agentHostService.rootState.value;
-			this._update(readClaudePlanUsage(state instanceof Error ? undefined : state));
-		};
-		this._register(this._agentHostService.rootState.onDidChange(state => this._update(readClaudePlanUsage(state))));
-		this._register(this._agentHostService.onAgentHostStart(bindRootState));
-		bindRootState();
+		this._register(this._agentHostService.rootState.onDidChange(state => this._update(readClaudePlanUsage(state, this._account))));
+		this._register(this._agentHostService.onAgentHostStart(() => this._bindRootState()));
+		// Picking another account in a chat not yet started changes its provisional configuration
+		this._register(this._provisionalService.onDidChange(sessionResource => {
+			if (this._visible && sessionResource.toString() === this._getSessionResource()?.toString()) {
+				this._syncAccount();
+			}
+		}));
+		this._bindRootState();
 	}
 
-	/** Shows the meter in a Claude chat and hides it elsewhere; showing it asks again when the last answer is stale. */
+	/**
+	 * Shows the meter in a Claude chat and hides it elsewhere; showing it reads the chat's account again, and asks
+	 * again when the last answer is stale.
+	 */
 	setVisible(visible: boolean): void {
 		this._visible = visible;
-		if (visible && (!this._usage || Date.now() - this._usage.observedAt > STALE_AFTER_MS)) {
-			this.refresh();
+		if (visible) {
+			this._syncAccount();
 		}
 		this._render();
+	}
+
+	private _bindRootState(): void {
+		const state = this._agentHostService.rootState.value;
+		this._update(readClaudePlanUsage(state instanceof Error ? undefined : state, this._account));
+	}
+
+	/** The account the chat runs on: the one its configuration names, else the user's own. */
+	private _readAccount(): string {
+		const sessionResource = this._getSessionResource();
+		const account = sessionResource && getAgentHostSessionConfig(sessionResource, this._provisionalService, this._connectionsService)?.values[ClaudeSessionConfigKey.Account];
+		return typeof account === 'string' && account.trim() !== '' ? account : CLAUDE_DEFAULT_ACCOUNT;
+	}
+
+	/** Shows the usage of the chat's account, asking for it when it is not known or stale. */
+	private _syncAccount(): void {
+		const account = this._readAccount();
+		if (account !== this._account) {
+			this._account = account;
+			// An ask for the previous account answers for that account, not this one
+			this._setRefreshing(false);
+			this._bindRootState();
+		}
+		if (!this._usage || Date.now() - this._usage.observedAt > STALE_AFTER_MS) {
+			this.refresh();
+		}
 	}
 
 	/** Asks the CLI for the usage again, as after a turn ends. */
@@ -99,7 +141,7 @@ export class ClaudePlanUsageWidget extends Disposable {
 		this._refreshGiveUp.value = disposableTimeout(() => this._setRefreshing(false), REFRESH_GIVE_UP_MS);
 		this._agentHostService.dispatch(ROOT_STATE_URI, {
 			type: ActionType.RootConfigChanged,
-			config: { [CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY]: generateUuid() },
+			config: { [CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY]: { id: generateUuid(), account: this._account } satisfies IClaudePlanUsageRequest },
 		});
 	}
 

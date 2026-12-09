@@ -26,7 +26,7 @@ import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
 import { decodeProviderData, encodeProviderData, type IPersistedChat } from '../agentChatBackings.js';
 import { AgentHostAutoApprovePolicyRestrictedConfigKey, createSchema, platformRootSchema, platformSessionSchema, schemaProperty } from '../../common/agentHostSchema.js';
 import { CLAUDE_DEFAULT_ACCOUNT, ClaudePermissionMode, ClaudeSessionConfigKey, DEFAULT_CLAUDE_PERMISSION_MODE, narrowClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
-import { getClaudeAccountStatuses, isClaudeAccountSetUp, readClaudeAccounts } from './claudeAccounts.js';
+import { expandClaudeConfigDir, getClaudeAccountStatuses, isClaudeAccountSetUp, readClaudeAccounts, refreshClaudeAccountStatuses } from './claudeAccounts.js';
 import { createClaudeThinkingLevelSchema, isClaudeEffortLevel } from '../../common/claudeModelConfig.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { AgentChatMigrationDeferred, type AgentChatMigrationResult, AgentProvider, AgentSession, resolveSessionBackedStorage, type IAgentChatOwnerRef, AgentSignal, CLAUDE_AGENT_PROVIDER_ID, IActiveClient, IAgent, IAgentListedChat, IAgentChatContext, IAgentChatDataChange, IAgentChatMetadata, type IAgentChatMetadataOptions, IAgentChats, IAgentChatConfigCompletionsParams, IAgentCreateChatOptions, IAgentCreateChatResult, IAgentDescriptor, IAgentDiscoveredChat, IAgentMaterializeChatEvent, IAgentModelInfo, IAgentResolveChatConfigParams, IAgentSessionProjectInfo, IAgentSpawnChatEvent, IAgentSpawnedChatParent, SubagentChatSignal, resolveAgentChatContext, resolveAgentHostCustomizations, resolveAgentHostInstructions, resolveSubagentChatParent } from '../../common/agent.js';
@@ -47,7 +47,8 @@ import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
 import { resolveGitProject } from '../shared/gitProject.js';
 import { ClaudeSdkPackage, IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildModelEnumerationOptions } from './claudeSdkOptions.js';
-import { CLAUDE_PLAN_USAGE_META_KEY, CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, parseClaudePlanUsage, type IClaudePlanUsage } from '../../common/meta/claudePlanUsage.js';
+import { CLAUDE_ACCOUNT_STATUSES_META_KEY, CLAUDE_ACCOUNT_STATUSES_REFRESH_REQUEST_KEY, type IClaudeAccountStatuses } from '../../common/meta/claudeAccountStatuses.js';
+import { CLAUDE_PLAN_USAGE_META_KEY, CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY, parseClaudePlanUsage, readClaudePlanUsageRequest, type IClaudePlanUsage } from '../../common/meta/claudePlanUsage.js';
 import { toClaudeModelCatalog } from './claudeModelSelection.js';
 import { mapSessionMessagesToTurns, resolveForkAnchorUuid } from './claudeReplayMapper.js';
 import { getSubagentTranscript } from './claudeSubagentResolver.js';
@@ -618,13 +619,20 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		// `queueMicrotask` runs it off the ctor stack.
 		queueMicrotask(() => { void this._startModelRefresh(); });
 
-		// A client asks for the plan usage by setting a fresh nonce; see `claudePlanUsage.ts`.
+		// A client asks for the plan usage of an account by setting a fresh request; see `claudePlanUsage.ts`.
 		this._register(this._configurationService.onDidRootConfigChange(() => {
-			const request = this._configurationService.getRootConfigValues?.()[CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY];
-			if (typeof request === 'string' && request !== this._lastPlanUsageRequest) {
-				this._lastPlanUsageRequest = request;
+			const request = readClaudePlanUsageRequest(this._configurationService.getRootConfigValues?.()[CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY]);
+			if (request && request.id !== this._lastPlanUsageRequest) {
+				this._lastPlanUsageRequest = request.id;
 				this._configurationService.updateRootConfig({ [CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY]: undefined });
-				void this._refreshPlanUsage();
+				void this._refreshPlanUsage(request.account);
+			}
+			// A client asks whom the accounts are signed in to the same way; see `claudeAccountStatuses.ts`.
+			const statusesRequest = this._configurationService.getRootConfigValues?.()[CLAUDE_ACCOUNT_STATUSES_REFRESH_REQUEST_KEY];
+			if (typeof statusesRequest === 'string' && statusesRequest !== this._lastAccountStatusesRequest) {
+				this._lastAccountStatusesRequest = statusesRequest;
+				this._configurationService.updateRootConfig({ [CLAUDE_ACCOUNT_STATUSES_REFRESH_REQUEST_KEY]: undefined });
+				void this._publishAccountStatuses();
 			}
 		}));
 
@@ -778,25 +786,52 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		}
 	}
 
-	private _lastPlanUsageRequest: string | undefined;
-	private _planUsageRefresh: Promise<void> | undefined;
+	private _lastAccountStatusesRequest: string | undefined;
 
-	/** Asks the CLI for the plan usage of the user's own account and publishes it, once at a time. */
-	private _refreshPlanUsage(): Promise<void> {
-		this._planUsageRefresh ??= this._fetchPlanUsage()
-			.then(usage => this._configurationService.publishRootTransientValues?.({ [CLAUDE_PLAN_USAGE_META_KEY]: usage }))
-			.finally(() => { this._planUsageRefresh = undefined; });
-		return this._planUsageRefresh;
+	/** Asks whom the user's own account and each listed one is signed in to, and publishes the answers. */
+	private async _publishAccountStatuses(): Promise<void> {
+		const configDirs = [CLAUDE_DEFAULT_ACCOUNT, ...readClaudeAccounts(this._configurationService).map(account => account.configDir)];
+		const answers = await refreshClaudeAccountStatuses(configDirs);
+		const published: IClaudeAccountStatuses = {
+			statuses: Object.fromEntries(configDirs.map(configDir => [configDir, answers.get(configDir) ?? null])),
+			observedAt: Date.now(),
+		};
+		this._configurationService.publishRootTransientValues?.({ [CLAUDE_ACCOUNT_STATUSES_META_KEY]: published });
+	}
+
+	private _lastPlanUsageRequest: string | undefined;
+	/** The usage last published, by account, since each publication replaces every account's. */
+	private readonly _planUsages: Record<string, IClaudePlanUsage> = {};
+	private readonly _planUsageRefreshes = new Map<string, Promise<void>>();
+
+	/**
+	 * Asks the CLI of `account` for its plan usage and publishes it beside the other accounts', once at a time per
+	 * account. `account` is a chat's `account` configuration: a configuration directory or {@link CLAUDE_DEFAULT_ACCOUNT}.
+	 */
+	private _refreshPlanUsage(account: string): Promise<void> {
+		let refresh = this._planUsageRefreshes.get(account);
+		if (!refresh) {
+			const configDir = account === CLAUDE_DEFAULT_ACCOUNT || account.trim() === '' ? undefined : expandClaudeConfigDir(account);
+			refresh = this._fetchPlanUsage(configDir)
+				.then(usage => {
+					this._planUsages[account] = usage;
+					this._configurationService.publishRootTransientValues?.({ [CLAUDE_PLAN_USAGE_META_KEY]: { ...this._planUsages } });
+				})
+				.finally(() => this._planUsageRefreshes.delete(account));
+			this._planUsageRefreshes.set(account, refresh);
+		}
+		return refresh;
 	}
 
 	/**
 	 * The numbers `/usage` shows, asked the way {@link _fetchNativeModels} asks for models: a throwaway query whose
 	 * prompt never yields, so no turn runs, and one control request. The CLI holds the OAuth token and knows the
 	 * endpoint, so it is asked rather than imitated. The request is experimental in the SDK, so a failure is an answer.
+	 * `claudeConfigDir` asks another account's CLI; `undefined` asks the user's own.
 	 */
-	private async _fetchPlanUsage(): Promise<IClaudePlanUsage> {
+	private async _fetchPlanUsage(claudeConfigDir: string | undefined): Promise<IClaudePlanUsage> {
 		try {
-			const options = await buildModelEnumerationOptions();
+			const options = await buildModelEnumerationOptions(claudeConfigDir);
 			const query = await this._sdkService.query({ prompt: createNeverYieldingPrompt(), options });
 			try {
 				const answer = await raceTimeout(query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), PLAN_USAGE_TIMEOUT_MS);

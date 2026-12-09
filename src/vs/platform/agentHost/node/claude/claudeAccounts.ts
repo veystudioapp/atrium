@@ -12,6 +12,7 @@ import { isWindows } from '../../../../base/common/platform.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ILogService } from '../../../log/common/log.js';
 import { platformRootSchema } from '../../common/agentHostSchema.js';
+import type { IClaudeAccountStatus } from '../../common/meta/claudeAccountStatuses.js';
 import { AgentHostClaudeAccountsConfigKey, CLAUDE_DEFAULT_ACCOUNT, ClaudeSessionConfigKey, type IClaudeAccount } from '../../common/claudeSessionConfigKeys.js';
 import type { IAgentConfigurationService } from '../agentConfigurationService.js';
 import { resolveUserClaudeExecutable } from './claudeSdkOptions.js';
@@ -110,13 +111,6 @@ export async function resolveClaudeAccountConfigDir(configurationService: IAgent
 	return configDir;
 }
 
-/** Whom an account's directory is signed in as, as `claude auth status` reports it. */
-export interface IClaudeAccountStatus {
-	readonly loggedIn: boolean;
-	readonly email?: string;
-	readonly subscriptionType?: string;
-}
-
 /** How long a status stays fresh: a login rarely changes while someone picks an account. */
 const ACCOUNT_STATUS_TTL = 60_000;
 /** How long a chat's configuration waits for an account's first status, after which it shows without it. */
@@ -147,18 +141,29 @@ export async function getClaudeAccountStatuses(configDirs: readonly string[]): P
 	return result;
 }
 
-/** Forgets what is known about whom the accounts are signed in as, such as after one signs in. */
-export function clearClaudeAccountStatuses(): void {
-	accountStatuses.clear();
+/**
+ * Whom each account is signed in as, by its configuration directory or {@link CLAUDE_DEFAULT_ACCOUNT} for the user's
+ * own, asked again now rather than served from what was last known, such as after one signs in. Waits for every answer.
+ */
+export async function refreshClaudeAccountStatuses(configDirs: readonly string[]): Promise<ReadonlyMap<string, IClaudeAccountStatus | undefined>> {
+	const now = Date.now();
+	const result = new Map<string, IClaudeAccountStatus | undefined>();
+	await Promise.all(configDirs.map(async configDir => {
+		const asked = askClaudeAccountStatus(configDir);
+		accountStatuses.set(configDir, { time: now, status: asked });
+		result.set(configDir, await asked);
+	}));
+	return result;
 }
 
+/** Asks `claude auth status` in `configDir`, or in the user's own configuration for {@link CLAUDE_DEFAULT_ACCOUNT}. */
 async function askClaudeAccountStatus(configDir: string): Promise<IClaudeAccountStatus | undefined> {
 	const executable = await resolveUserClaudeExecutable();
 	if (!executable) {
 		return undefined;
 	}
 	return new Promise(resolve => {
-		const env = { ...process.env, CLAUDE_CONFIG_DIR: expandClaudeConfigDir(configDir) };
+		const env = configDir === CLAUDE_DEFAULT_ACCOUNT ? process.env : { ...process.env, CLAUDE_CONFIG_DIR: expandClaudeConfigDir(configDir) };
 		execFile(executable, ['auth', 'status'], { env, timeout: 15_000 }, (_error, stdout) => {
 			// `auth status` exits non-zero while signed out, and still prints its answer
 			try {

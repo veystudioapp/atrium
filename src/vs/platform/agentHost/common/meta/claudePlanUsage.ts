@@ -6,12 +6,30 @@
 import type { RootState } from '../state/protocol/state.js';
 
 /**
- * How much of a claude.ai plan's rate limits the user's own `claude` account has used: the numbers `/usage` in the
- * CLI shows. The Claude agent publishes it as a transient root value under {@link CLAUDE_PLAN_USAGE_META_KEY}, and
- * asks the CLI again when a client sets {@link CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY} to a fresh nonce.
+ * How much of a claude.ai plan's rate limits each Claude account has used: the numbers `/usage` in the CLI shows. The
+ * Claude agent publishes them as a transient root value under {@link CLAUDE_PLAN_USAGE_META_KEY}, by account, and asks
+ * the CLI of an account again when a client sets {@link CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY} to a fresh
+ * {@link IClaudePlanUsageRequest} naming it.
  */
 export const CLAUDE_PLAN_USAGE_META_KEY = 'vscode.claudePlanUsage';
 export const CLAUDE_PLAN_USAGE_REFRESH_REQUEST_KEY = 'vscode.claudePlanUsage.refreshRequest';
+
+/** A client's ask for the usage of one account. */
+export interface IClaudePlanUsageRequest {
+	/** A fresh nonce, which tells this ask from the last. */
+	readonly id: string;
+	/** The account, as a chat's `account` configuration names it: a configuration directory or `CLAUDE_DEFAULT_ACCOUNT`. */
+	readonly account: string;
+}
+
+/** The request a client set, or `undefined` when the value is not one. */
+export function readClaudePlanUsageRequest(value: unknown): IClaudePlanUsageRequest | undefined {
+	if (!value || typeof value !== 'object') {
+		return undefined;
+	}
+	const request = value as Partial<IClaudePlanUsageRequest>;
+	return typeof request.id === 'string' && typeof request.account === 'string' ? { id: request.id, account: request.account } : undefined;
+}
 
 /** One rate-limit window of the plan, such as `five_hour` or `seven_day`. */
 export interface IClaudePlanUsageWindow {
@@ -34,9 +52,13 @@ export interface IClaudePlanUsage {
 	readonly observedAt: number;
 }
 
-/** The last usage the agent host published, or `undefined` when it has published none. */
-export function readClaudePlanUsage(state: RootState | undefined): IClaudePlanUsage | undefined {
-	const value = state?.config?.values[CLAUDE_PLAN_USAGE_META_KEY] ?? state?._meta?.[CLAUDE_PLAN_USAGE_META_KEY];
+/** The last usage the agent host published for `account`, or `undefined` when it has published none. */
+export function readClaudePlanUsage(state: RootState | undefined, account: string): IClaudePlanUsage | undefined {
+	const published = state?.config?.values[CLAUDE_PLAN_USAGE_META_KEY] ?? state?._meta?.[CLAUDE_PLAN_USAGE_META_KEY];
+	if (!published || typeof published !== 'object') {
+		return undefined;
+	}
+	const value = (published as Record<string, unknown>)[account];
 	if (!value || typeof value !== 'object') {
 		return undefined;
 	}

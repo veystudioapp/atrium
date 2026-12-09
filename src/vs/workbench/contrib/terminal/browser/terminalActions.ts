@@ -1821,6 +1821,7 @@ export async function createNewTerminal(c: ITerminalServicesCollection, accessor
 	const commandService = accessor.get(ICommandService);
 	const editorGroupsService = accessor.get(IEditorGroupsService);
 	const instantiationService = accessor.get(IInstantiationService);
+	const projectsService = accessor.get(IProjectsService);
 	const folders = workspaceContextService.getWorkspace().folders;
 	if (eventOrOptions && isMouseEvent(eventOrOptions) && (eventOrOptions.altKey || eventOrOptions.ctrlKey)) {
 		await c.service.createTerminal({ location: { splitActiveTerminal: true } });
@@ -1842,7 +1843,7 @@ export async function createNewTerminal(c: ITerminalServicesCollection, accessor
 			// single root or a context-specific default is available.
 			instance = await c.service.createTerminal(eventOrOptions);
 		} else {
-			const cwd = (await instantiationService.invokeFunction(pickTerminalCwd))?.cwd;
+			const cwd = projectsService.activeProject.get()?.uri ?? (await instantiationService.invokeFunction(pickTerminalCwd))?.cwd;
 			if (!cwd) {
 				// Don't create the instance if the workspace picker was canceled
 				return;

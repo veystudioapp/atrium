@@ -279,14 +279,19 @@ export function toClaudeMcpServers(
  * models (e.g. Opus) surface; verified not to write any session transcript
  * because the enumeration never iterates a turn. The caller (`_fetchNativeModels`)
  * aborts the returned `abortController` during teardown, alongside `query.close()`.
+ * `claudeConfigDir` reads another account's configuration instead (`CLAUDE_CONFIG_DIR`).
  */
-export async function buildModelEnumerationOptions(): Promise<Options> {
+export async function buildModelEnumerationOptions(claudeConfigDir?: string): Promise<Options> {
 	const claudeExecutable = await resolveUserClaudeExecutable();
+	const env = buildSubprocessEnv();
+	if (claudeConfigDir) {
+		env['CLAUDE_CONFIG_DIR'] = claudeConfigDir;
+	}
 	return {
 		cwd: tmpdir(),
 		executable: process.execPath as 'node',
 		...(claudeExecutable ? { pathToClaudeCodeExecutable: claudeExecutable } : {}),
-		env: buildSubprocessEnv(),
+		env,
 		abortController: new AbortController(),
 		systemPrompt: { type: 'preset', preset: 'claude_code' },
 	};
