@@ -13,7 +13,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { ILogService } from '../../../log/common/log.js';
 import { platformRootSchema } from '../../common/agentHostSchema.js';
 import type { IClaudeAccountStatus } from '../../common/meta/claudeAccountStatuses.js';
-import { AgentHostClaudeAccountsConfigKey, CLAUDE_DEFAULT_ACCOUNT, ClaudeSessionConfigKey, type IClaudeAccount } from '../../common/claudeSessionConfigKeys.js';
+import { AgentHostClaudeAccountsConfigKey, CLAUDE_ACCOUNT_API_KEY_FILE, CLAUDE_DEFAULT_ACCOUNT, ClaudeSessionConfigKey, isValidClaudeApiBaseUrl, type IClaudeAccount, type IClaudeAccountApi } from '../../common/claudeSessionConfigKeys.js';
 import type { IAgentConfigurationService } from '../agentConfigurationService.js';
 import { resolveUserClaudeExecutable } from './claudeSdkOptions.js';
 import { claudeConfigTarget } from './claudeSessionPermissionMode.js';
@@ -98,17 +98,97 @@ async function doPrepareClaudeAccountDirectory(configDir: string, logService: IL
 }
 
 /**
- * The configuration directory a chat runs `claude` with, prepared to run in: that of the account the chat picked, or
- * `undefined` for the user's own account.
+ * The configuration directory of the account a chat runs on, as it is picked now: that of the account the chat picked,
+ * or `undefined` for the user's own account.
  */
-export async function resolveClaudeAccountConfigDir(configurationService: IAgentConfigurationService, owner: URI, chat: URI, logService: ILogService): Promise<string | undefined> {
+export function readClaudeAccountConfigDir(configurationService: IAgentConfigurationService, owner: URI, chat: URI): string | undefined {
 	const account = configurationService.getChatConfigValues(claudeConfigTarget(owner, chat))?.[ClaudeSessionConfigKey.Account];
 	if (typeof account !== 'string' || account === CLAUDE_DEFAULT_ACCOUNT || account.trim() === '') {
 		return undefined;
 	}
-	const configDir = expandClaudeConfigDir(account);
+	return expandClaudeConfigDir(account);
+}
+
+/** What `claude` is launched with to run on an account. */
+export interface IClaudeAccountLaunch {
+	/** `CLAUDE_CONFIG_DIR`, prepared to run in; `undefined` for the user's own account. */
+	readonly configDir: string | undefined;
+	/** The environment an API account's endpoint is reached with; empty for an account that signs in. */
+	readonly env: Readonly<Record<string, string | undefined>>;
+	/** The model an API account's endpoint serves, in place of the chat's Claude model. */
+	readonly model: string | undefined;
+}
+
+/** How a chat launches `claude` on the account it picked. */
+export async function resolveClaudeAccountLaunch(configurationService: IAgentConfigurationService, owner: URI, chat: URI, logService: ILogService): Promise<IClaudeAccountLaunch> {
+	const configDir = readClaudeAccountConfigDir(configurationService, owner, chat);
+	if (!configDir) {
+		return { configDir: undefined, env: {}, model: undefined };
+	}
 	await prepareClaudeAccountDirectory(configDir, logService);
-	return configDir;
+	const api = findClaudeAccountApi(configurationService, configDir);
+	const env = api ? await getClaudeAccountApiEnv(configDir, api) : {};
+	return { configDir, env, model: api?.model?.trim() || undefined };
+}
+
+/** The endpoint of the account whose directory is `configDir`, absolute or as listed, when it is an API account. */
+export function findClaudeAccountApi(configurationService: IAgentConfigurationService, configDir: string): IClaudeAccountApi | undefined {
+	const expanded = expandClaudeConfigDir(configDir);
+	const api = readClaudeAccounts(configurationService).find(account => expandClaudeConfigDir(account.configDir) === expanded)?.api;
+	return api && typeof api.baseUrl === 'string' && isValidClaudeApiBaseUrl(api.baseUrl) ? api : undefined;
+}
+
+/** The key of the API account whose directory is `configDir`, or `undefined` when it has none. */
+async function readClaudeAccountApiKey(configDir: string): Promise<string | undefined> {
+	const key = await fs.readFile(join(expandClaudeConfigDir(configDir), CLAUDE_ACCOUNT_API_KEY_FILE), 'utf8').catch(() => undefined);
+	return key?.trim() || undefined;
+}
+
+/**
+ * Keeps `apiKey` as the key of the API account whose directory is `configDir`, readable by the user alone, or forgets
+ * it for `undefined`. The directory itself is made readable by the user alone too, before the key is written into it.
+ */
+export async function writeClaudeAccountApiKey(configDir: string, apiKey: string | undefined): Promise<void> {
+	const directory = expandClaudeConfigDir(configDir);
+	const file = join(directory, CLAUDE_ACCOUNT_API_KEY_FILE);
+	if (apiKey === undefined) {
+		await fs.rm(file, { force: true });
+		return;
+	}
+	await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+	await fs.chmod(directory, 0o700);
+	// Written aside and renamed over, so a key never sits in a file anybody else could read, even for a moment
+	const temporary = `${file}.${process.pid}.tmp`;
+	await fs.writeFile(temporary, apiKey.trim(), { mode: 0o600 });
+	await fs.rename(temporary, file);
+	clearClaudeAccountStatus(configDir);
+}
+
+/**
+ * The environment `claude` reaches an API account's endpoint with: the base URL, the key as `ANTHROPIC_AUTH_TOKEN` (a
+ * `Bearer` header, which is what these endpoints document), and the models Claude's names resolve to, since `sonnet`
+ * means nothing to a server that serves `glm-4.6`. A key or token the user's own environment carries is taken out, so
+ * that it is never sent to a server that is not Anthropic's.
+ */
+async function getClaudeAccountApiEnv(configDir: string, api: IClaudeAccountApi): Promise<Record<string, string | undefined>> {
+	const env: Record<string, string | undefined> = {
+		ANTHROPIC_BASE_URL: api.baseUrl.trim().replace(/\/+$/, ''),
+		ANTHROPIC_AUTH_TOKEN: await readClaudeAccountApiKey(configDir),
+		ANTHROPIC_API_KEY: undefined,
+		CLAUDE_CODE_OAUTH_TOKEN: undefined,
+	};
+	const model = api.model?.trim();
+	const fastModel = api.fastModel?.trim() || model;
+	if (model) {
+		env.ANTHROPIC_MODEL = model;
+		env.ANTHROPIC_DEFAULT_OPUS_MODEL = model;
+		env.ANTHROPIC_DEFAULT_SONNET_MODEL = model;
+	}
+	if (fastModel) {
+		env.ANTHROPIC_DEFAULT_HAIKU_MODEL = fastModel;
+		env.ANTHROPIC_SMALL_FAST_MODEL = fastModel;
+	}
+	return env;
 }
 
 /** How long a status stays fresh: a login rarely changes while someone picks an account. */
@@ -118,18 +198,32 @@ const ACCOUNT_STATUS_WAIT = 3_000;
 
 const accountStatuses = new Map<string, { readonly time: number; readonly status: Promise<IClaudeAccountStatus | undefined> }>();
 
+/** An account whose status is asked: its directory as listed, or {@link CLAUDE_DEFAULT_ACCOUNT}, and its endpoint. */
+export type ClaudeAccountStatusTarget = Pick<IClaudeAccount, 'configDir' | 'api'>;
+
+/** Forgets the status of the account whose directory is `configDir`, such as once its key changed. */
+function clearClaudeAccountStatus(configDir: string): void {
+	const expanded = expandClaudeConfigDir(configDir);
+	for (const key of accountStatuses.keys()) {
+		if (key !== CLAUDE_DEFAULT_ACCOUNT && expandClaudeConfigDir(key) === expanded) {
+			accountStatuses.delete(key);
+		}
+	}
+}
+
 /**
  * Whom each account is signed in as, by its configuration directory: what was last known, asked again in the
  * background once stale. An account never asked about is waited for, but only briefly; `undefined` stands for an
  * account whose status is not known (yet).
  */
-export async function getClaudeAccountStatuses(configDirs: readonly string[]): Promise<ReadonlyMap<string, IClaudeAccountStatus | undefined>> {
+export async function getClaudeAccountStatuses(targets: readonly ClaudeAccountStatusTarget[]): Promise<ReadonlyMap<string, IClaudeAccountStatus | undefined>> {
 	const now = Date.now();
 	const result = new Map<string, IClaudeAccountStatus | undefined>();
-	await Promise.all(configDirs.map(async configDir => {
+	await Promise.all(targets.map(async target => {
+		const configDir = target.configDir;
 		const cached = accountStatuses.get(configDir);
 		const fresh = cached && now - cached.time < ACCOUNT_STATUS_TTL;
-		const asked = fresh ? cached.status : askClaudeAccountStatus(configDir);
+		const asked = fresh ? cached.status : askClaudeAccountStatus(target);
 		if (!fresh) {
 			accountStatuses.set(configDir, { time: now, status: asked });
 		}
@@ -145,19 +239,25 @@ export async function getClaudeAccountStatuses(configDirs: readonly string[]): P
  * Whom each account is signed in as, by its configuration directory or {@link CLAUDE_DEFAULT_ACCOUNT} for the user's
  * own, asked again now rather than served from what was last known, such as after one signs in. Waits for every answer.
  */
-export async function refreshClaudeAccountStatuses(configDirs: readonly string[]): Promise<ReadonlyMap<string, IClaudeAccountStatus | undefined>> {
+export async function refreshClaudeAccountStatuses(targets: readonly ClaudeAccountStatusTarget[]): Promise<ReadonlyMap<string, IClaudeAccountStatus | undefined>> {
 	const now = Date.now();
 	const result = new Map<string, IClaudeAccountStatus | undefined>();
-	await Promise.all(configDirs.map(async configDir => {
-		const asked = askClaudeAccountStatus(configDir);
-		accountStatuses.set(configDir, { time: now, status: asked });
-		result.set(configDir, await asked);
+	await Promise.all(targets.map(async target => {
+		const asked = askClaudeAccountStatus(target);
+		accountStatuses.set(target.configDir, { time: now, status: asked });
+		result.set(target.configDir, await asked);
 	}));
 	return result;
 }
 
-/** Asks `claude auth status` in `configDir`, or in the user's own configuration for {@link CLAUDE_DEFAULT_ACCOUNT}. */
-async function askClaudeAccountStatus(configDir: string): Promise<IClaudeAccountStatus | undefined> {
+/**
+ * Asks `claude auth status` in the account's directory, or in the user's own configuration for
+ * {@link CLAUDE_DEFAULT_ACCOUNT}. An API account signs nobody in: it is ready once it has a key.
+ */
+async function askClaudeAccountStatus({ configDir, api }: ClaudeAccountStatusTarget): Promise<IClaudeAccountStatus | undefined> {
+	if (api && configDir !== CLAUDE_DEFAULT_ACCOUNT) {
+		return { loggedIn: !!await readClaudeAccountApiKey(configDir), apiBaseUrl: api.baseUrl };
+	}
 	const executable = await resolveUserClaudeExecutable();
 	if (!executable) {
 		return undefined;

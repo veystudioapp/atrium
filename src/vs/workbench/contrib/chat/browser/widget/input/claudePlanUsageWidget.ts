@@ -6,7 +6,7 @@
 import * as dom from '../../../../../../base/browser/dom.js';
 import type { IHoverWidget } from '../../../../../../base/browser/ui/hover/hover.js';
 import { getDefaultHoverDelegate } from '../../../../../../base/browser/ui/hover/hoverDelegateFactory.js';
-import { disposableTimeout } from '../../../../../../base/common/async.js';
+import { disposableTimeout, RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Codicon } from '../../../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
@@ -89,6 +89,13 @@ export class ClaudePlanUsageWidget extends Disposable {
 		this._register(this._provisionalService.onDidChange(sessionResource => {
 			if (this._visible && sessionResource.toString() === this._getSessionResource()?.toString()) {
 				this._syncAccount();
+			}
+		}));
+		// And in a started chat, its configuration on the host; read once the subscriptions have applied the change
+		const accountSync = this._register(new RunOnceScheduler(() => this._syncAccount(), 0));
+		this._register(this._agentHostService.onDidAction(envelope => {
+			if (this._visible && (envelope.action.type === ActionType.ChatConfigChanged || envelope.action.type === ActionType.SessionConfigChanged)) {
+				accountSync.schedule();
 			}
 		}));
 		this._bindRootState();

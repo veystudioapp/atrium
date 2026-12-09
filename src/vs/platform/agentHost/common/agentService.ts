@@ -984,6 +984,11 @@ export interface IAgentHostManagementService {
 	 * computer through Accessibility.
 	 */
 	reportMacAccessibilityTrustChange(): Promise<void>;
+	/**
+	 * Local-only bridge for keeping the key of a Claude API account in its configuration directory, readable by the
+	 * user alone, or forgetting it for `undefined`. A bridge rather than state, so the key is never published or persisted.
+	 */
+	setClaudeAccountApiKey(configDir: string, apiKey: string | undefined): Promise<void>;
 	shutdown(options?: IAgentHostShutdownOptions): Promise<void>;
 	getNetworkDiagnosticsInfo(): Promise<IAgentHostNetworkDiagnosticsInfo>;
 	getManagedSettingsDiagnostics(): Promise<readonly IAgentHostManagedSettingsDiagnostics[]>;
@@ -1754,6 +1759,8 @@ export interface IAgentHostService extends IAgentConnection {
 	installPlugin?(provider: AgentProvider, request: IAgentPluginInstallRequest, session?: URI, chat?: URI): Promise<void>;
 	/** Retry the plugins a live chat's managed settings require through its local Agent Host provider. */
 	retryManagedPlugins?(provider: AgentProvider, session: URI, chat?: URI): Promise<readonly IAgentManagedPluginRetryEntry[]>;
+	/** Keeps the key of a Claude API account on the local Agent Host; see {@link IAgentHostManagementService.setClaudeAccountApiKey}. */
+	setClaudeAccountApiKey?(configDir: string, apiKey: string | undefined): Promise<void>;
 	listPluginMarketplaces?(provider: AgentProvider, session?: URI, chat?: URI): Promise<readonly IAgentPluginMarketplace[]>;
 	addPluginMarketplace?(provider: AgentProvider, session: URI | undefined, source: string, chat?: URI): Promise<IAgentPluginMarketplace>;
 	browsePluginMarketplace?(provider: AgentProvider, session: URI | undefined, name: string, chat?: URI): Promise<readonly IAgentPluginMarketplaceItem[]>;

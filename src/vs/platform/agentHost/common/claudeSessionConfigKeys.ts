@@ -46,6 +46,37 @@ export interface IClaudeAccount {
 	readonly name: string;
 	/** Its configuration directory, absolute or under `~`. */
 	readonly configDir: string;
+	/** Set for an account that reaches an Anthropic-compatible endpoint with a key, rather than signing in. */
+	readonly api?: IClaudeAccountApi;
+}
+
+/**
+ * The endpoint of an API account: a GLM, Kimi or DeepSeek coding plan, OpenRouter, a company's gateway. Its key is
+ * never listed here: it is kept in {@link CLAUDE_ACCOUNT_API_KEY_FILE} in the account's directory.
+ */
+export interface IClaudeAccountApi {
+	/** `ANTHROPIC_BASE_URL`: https, or http to this machine. */
+	readonly baseUrl: string;
+	/** The model the endpoint serves for Claude's Opus and Sonnet, where it does not map Claude's names itself. */
+	readonly model?: string;
+	/** The model for Claude's background calls, which go to Haiku; the main model where unset. */
+	readonly fastModel?: string;
+}
+
+/** The file in an API account's configuration directory that holds its key, readable by the user alone. */
+export const CLAUDE_ACCOUNT_API_KEY_FILE = 'atrium-api-key';
+
+/** Whether `url` can be an endpoint: https with a host, or http to this machine, since a key sent in the clear to anywhere else is given away. */
+export function isValidClaudeApiBaseUrl(url: string): boolean {
+	try {
+		const parsed = new URL(url.trim());
+		if (parsed.protocol === 'https:') {
+			return parsed.hostname !== '';
+		}
+		return parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+	} catch {
+		return false;
+	}
 }
 
 /** The agent host root configuration key of the {@link IClaudeAccount}s, which the client mirrors from its setting. */

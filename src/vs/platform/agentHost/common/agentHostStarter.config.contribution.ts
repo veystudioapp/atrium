@@ -391,12 +391,23 @@ configurationRegistry.registerConfiguration({
 		},
 		[ClaudeAccountsSettingId]: {
 			type: 'array',
-			markdownDescription: nls.localize('chat.agentHost.claudeAccounts', "Claude accounts a Claude chat can run on besides the one your own `claude` is signed in to. Each is a Claude Code configuration directory with a login of its own, and shares your transcripts, settings, instructions and extensions with your own. Pick the account of a chat in its Account menu before you send its first message. Add accounts with the **Claude: Add Account** command."),
+			markdownDescription: nls.localize('chat.agentHost.claudeAccounts', "Claude accounts a Claude chat can run on besides the one your own `claude` is signed in to. Each is a Claude Code configuration directory with a login of its own, and shares your transcripts, settings, instructions and extensions with your own. Pick the account of a chat in its Account menu, at any time: its next message resumes the conversation on that account. Add accounts with the **Claude: Add Account** command."),
 			items: {
 				type: 'object',
 				properties: {
 					name: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.name', "What the account is called, such as Work.") },
 					configDir: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.configDir', "Its Claude Code configuration directory, absolute or under `~`.") },
+					api: {
+						type: 'object',
+						markdownDescription: nls.localize('chat.agentHost.claudeAccounts.api', "Set for an account that reaches an Anthropic-compatible endpoint with a key instead of signing in. The key is not kept here: add the account with the **Claude: Add API Account** command."),
+						properties: {
+							baseUrl: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.api.baseUrl', "The endpoint, such as https://api.z.ai/api/anthropic.") },
+							model: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.api.model', "The model the endpoint serves in place of Claude's Opus and Sonnet. Leave it out where the endpoint maps Claude's model names itself.") },
+							fastModel: { type: 'string', description: nls.localize('chat.agentHost.claudeAccounts.api.fastModel', "The model for Claude's background calls in place of Haiku. The main model where left out.") },
+						},
+						required: ['baseUrl'],
+						additionalProperties: false,
+					},
 				},
 				required: ['name', 'configDir'],
 				additionalProperties: false,

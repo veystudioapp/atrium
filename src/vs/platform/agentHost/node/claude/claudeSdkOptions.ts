@@ -105,6 +105,11 @@ export interface IBuildOptionsInput {
 	 * `claude` is signed in to.
 	 */
 	readonly claudeConfigDir?: string;
+	/**
+	 * What the account the chat runs on adds to the subprocess environment: an
+	 * API account's endpoint and key. `undefined` values take a variable out.
+	 */
+	readonly claudeEnv?: Readonly<Record<string, string | undefined>>;
 }
 
 /**
@@ -130,6 +135,7 @@ export async function buildOptions(
 	if (input.claudeConfigDir) {
 		subprocessEnv['CLAUDE_CONFIG_DIR'] = input.claudeConfigDir;
 	}
+	Object.assign(subprocessEnv, input.claudeEnv);
 	const telemetryEnv = buildClaudeTelemetryEnv(input.telemetry, input.traceContext);
 	Object.assign(subprocessEnv, telemetryEnv);
 	const resolvedRgDiskPath = await rgDiskPath();

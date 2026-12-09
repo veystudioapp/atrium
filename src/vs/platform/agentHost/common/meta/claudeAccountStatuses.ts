@@ -13,11 +13,14 @@ import type { RootState } from '../state/protocol/state.js';
 export const CLAUDE_ACCOUNT_STATUSES_META_KEY = 'vscode.claudeAccountStatuses';
 export const CLAUDE_ACCOUNT_STATUSES_REFRESH_REQUEST_KEY = 'vscode.claudeAccountStatuses.refreshRequest';
 
-/** Whom an account's directory is signed in as, as `claude auth status` reports it. */
+/** Whom an account's directory is signed in as, as `claude auth status` reports it, or for an API account, whether it has a key. */
 export interface IClaudeAccountStatus {
+	/** Signed in, or for an API account, given a key. */
 	readonly loggedIn: boolean;
 	readonly email?: string;
 	readonly subscriptionType?: string;
+	/** The endpoint of an API account. */
+	readonly apiBaseUrl?: string;
 }
 
 export interface IClaudeAccountStatuses {
@@ -47,6 +50,7 @@ export function readClaudeAccountStatuses(state: RootState | undefined): IClaude
 				loggedIn: status.loggedIn,
 				email: typeof status.email === 'string' ? status.email : undefined,
 				subscriptionType: typeof status.subscriptionType === 'string' ? status.subscriptionType : undefined,
+				apiBaseUrl: typeof status.apiBaseUrl === 'string' ? status.apiBaseUrl : undefined,
 			}
 			: null;
 	}

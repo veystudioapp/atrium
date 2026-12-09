@@ -35,7 +35,7 @@ import { toClaudeSdkModelId } from './claudeModelSelection.js';
 import { buildServerToolMcpServer, CLAUDE_SERVER_TOOL_MCP_SERVER_NAME, serverToolAllowList } from './claudeServerToolMcpServer.js';
 import { convertToolCallResult } from './clientTools/claudeClientToolResult.js';
 import { readClaudePermissionMode, restrictClaudePermissionMode, toClaudeSdkPermissionMode } from './claudeSessionPermissionMode.js';
-import { resolveClaudeAccountConfigDir } from './claudeAccounts.js';
+import { readClaudeAccountConfigDir, resolveClaudeAccountLaunch } from './claudeAccounts.js';
 import { SessionClientToolsDiff } from './clientTools/claudeSessionClientToolsModel.js';
 import { SessionClientCustomizationsDiff } from './customizations/claudeSessionClientCustomizationsModel.js';
 import { ClaudeCustomizationWatcher, buildDiscoveredCustomizations, createClaudeInternalMcpServerCustomization, resolveClaudeAgentName } from './customizations/claudeSessionCustomizationDiscovery.js';
@@ -307,6 +307,12 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	private _materializedOwner: URI | undefined;
 
 	/**
+	 * The configuration directory of the account the live SDK process was launched on, `undefined` for the user's
+	 * own; a send after the chat picked another account relaunches it, resuming the conversation on that account.
+	 */
+	private _materializedConfigDir: string | undefined;
+
+	/**
 	 * Stamps the MCP {@link ToolCallContributor} onto a `ChatToolCallStart` for
 	 * an external `mcp__<server>__<tool>` call, resolved from this session's
 	 * cached customization snapshot. Owned here because the session owns the
@@ -519,12 +525,14 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		const telemetry = await this._otelService.getNativeSdkTelemetryConfig();
 		const traceContext = this._otelService.getSessionTraceContext(this.sessionId, ctx.resource.toString());
 
+		const account = await resolveClaudeAccountLaunch(this._configurationService, launchOwner, this._chatChannelUri, this._logService);
 		const options = await buildOptions(
 			{
 				sessionId: this.sessionId,
 				workingDirectory: this.workingDirectory,
 				additionalDirectories: this._appliedAdditionalDirectories,
-				model: this._provisionalModel,
+				// An API account's endpoint serves its own model, whatever Claude model the chat picked
+				model: account.model ? { ...this._provisionalModel, id: account.model } : this._provisionalModel,
 				abortController: this.abortController,
 				permissionMode,
 				canUseTool: ctx.canUseTool,
@@ -540,7 +548,8 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				traceContext,
 				getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
 				onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, agentMergeRestrictedMcpServerNames),
-				claudeConfigDir: await resolveClaudeAccountConfigDir(this._configurationService, launchOwner, this._chatChannelUri, this._logService),
+				claudeConfigDir: account.configDir,
+				claudeEnv: account.env,
 			},
 			data => this._logService.error(`[Claude SDK stderr] ${data}`),
 		);
@@ -548,6 +557,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		this._logService.info(`[Claude] session ${this.sessionId}: enableFileCheckpointing=${options.enableFileCheckpointing} isResume=${ctx.isResume}`);
 
 		const warm = await this._sdkService.startup({ options });
+		this._materializedConfigDir = account.configDir;
 
 		if (this.abortController.signal.aborted) {
 			await warm[Symbol.asyncDispose]();
@@ -665,12 +675,13 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			const rebuildMcpLaunchEnablementRevision = this._mcpLaunchEnablementRevision;
 			const { mcpServers: rebuildMcp, deniedMcpServers: rebuildDeniedMcpServers, allowedTools: rebuildAllowedTools, agentMergeRestrictedMcpServerNames: rebuildAgentMergeRestrictedMcpServerNames } = await this._buildStartupToolWiring(launchOwner, ctx.serverToolHost);
 			const rebuildAgentName = await resolveClaudeAgentName(this._provisionalAgent, this._fileService, this._logService, this.sessionId);
+			const rebuildAccount = await resolveClaudeAccountLaunch(this._configurationService, launchOwner, this._chatChannelUri, this._logService);
 			const rebuildOptions = await buildOptions(
 				{
 					sessionId: this.sessionId,
 					workingDirectory: this.workingDirectory!,
 					additionalDirectories: this._desiredAdditionalDirectories,
-					model: this._provisionalModel,
+					model: rebuildAccount.model ? { ...this._provisionalModel, id: rebuildAccount.model } : this._provisionalModel,
 					abortController: rebuildAbort,
 					permissionMode: liveMode,
 					canUseTool: ctx.canUseTool,
@@ -686,7 +697,8 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 					traceContext,
 					getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
 					onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, rebuildAgentMergeRestrictedMcpServerNames),
-					claudeConfigDir: await resolveClaudeAccountConfigDir(this._configurationService, launchOwner, this._chatChannelUri, this._logService),
+					claudeConfigDir: rebuildAccount.configDir,
+					claudeEnv: rebuildAccount.env,
 				},
 				data => this._logService.error(`[Claude SDK stderr] ${data}`),
 			);
@@ -696,6 +708,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			this._appliedMcpLaunchEnablementRevision = rebuildMcpLaunchEnablementRevision;
 			this._appliedAdditionalDirectories = this._desiredAdditionalDirectories;
 			this._materializedOwner = launchOwner;
+			this._materializedConfigDir = rebuildAccount.configDir;
 			ctx.serverToolHost?.advertise(launchOwner.toString());
 			return { warm: rebuildWarm, abortController: rebuildAbort };
 		} catch (err) {
@@ -971,6 +984,10 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		// The chat changed owner since its process launched: relaunch with the new owner at this turn boundary.
 		if (this._materializedOwner !== undefined && !isEqual(this._materializedOwner, this._owner.get())) {
 			return 'owner';
+		}
+		// The chat picked another account: relaunch on it, resuming the conversation, whose transcript every account shares.
+		if (this._materializedOwner !== undefined && readClaudeAccountConfigDir(this._configurationService, this._owner.get(), this._chatChannelUri) !== this._materializedConfigDir) {
+			return 'account';
 		}
 		return undefined;
 	}

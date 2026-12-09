@@ -26,7 +26,7 @@ import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
 import { decodeProviderData, encodeProviderData, type IPersistedChat } from '../agentChatBackings.js';
 import { AgentHostAutoApprovePolicyRestrictedConfigKey, createSchema, platformRootSchema, platformSessionSchema, schemaProperty } from '../../common/agentHostSchema.js';
 import { CLAUDE_DEFAULT_ACCOUNT, ClaudePermissionMode, ClaudeSessionConfigKey, DEFAULT_CLAUDE_PERMISSION_MODE, narrowClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
-import { expandClaudeConfigDir, getClaudeAccountStatuses, isClaudeAccountSetUp, readClaudeAccounts, refreshClaudeAccountStatuses } from './claudeAccounts.js';
+import { expandClaudeConfigDir, findClaudeAccountApi, getClaudeAccountStatuses, isClaudeAccountSetUp, readClaudeAccounts, refreshClaudeAccountStatuses } from './claudeAccounts.js';
 import { createClaudeThinkingLevelSchema, isClaudeEffortLevel } from '../../common/claudeModelConfig.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { AgentChatMigrationDeferred, type AgentChatMigrationResult, AgentProvider, AgentSession, resolveSessionBackedStorage, type IAgentChatOwnerRef, AgentSignal, CLAUDE_AGENT_PROVIDER_ID, IActiveClient, IAgent, IAgentListedChat, IAgentChatContext, IAgentChatDataChange, IAgentChatMetadata, type IAgentChatMetadataOptions, IAgentChats, IAgentChatConfigCompletionsParams, IAgentCreateChatOptions, IAgentCreateChatResult, IAgentDescriptor, IAgentDiscoveredChat, IAgentMaterializeChatEvent, IAgentModelInfo, IAgentResolveChatConfigParams, IAgentSessionProjectInfo, IAgentSpawnChatEvent, IAgentSpawnedChatParent, SubagentChatSignal, resolveAgentChatContext, resolveAgentHostCustomizations, resolveAgentHostInstructions, resolveSubagentChatParent } from '../../common/agent.js';
@@ -790,10 +790,10 @@ export class ClaudeAgent extends Disposable implements IAgent {
 
 	/** Asks whom the user's own account and each listed one is signed in to, and publishes the answers. */
 	private async _publishAccountStatuses(): Promise<void> {
-		const configDirs = [CLAUDE_DEFAULT_ACCOUNT, ...readClaudeAccounts(this._configurationService).map(account => account.configDir)];
-		const answers = await refreshClaudeAccountStatuses(configDirs);
+		const targets = [{ configDir: CLAUDE_DEFAULT_ACCOUNT }, ...readClaudeAccounts(this._configurationService)];
+		const answers = await refreshClaudeAccountStatuses(targets);
 		const published: IClaudeAccountStatuses = {
-			statuses: Object.fromEntries(configDirs.map(configDir => [configDir, answers.get(configDir) ?? null])),
+			statuses: Object.fromEntries(targets.map(({ configDir }) => [configDir, answers.get(configDir) ?? null])),
 			observedAt: Date.now(),
 		};
 		this._configurationService.publishRootTransientValues?.({ [CLAUDE_ACCOUNT_STATUSES_META_KEY]: published });
@@ -812,7 +812,11 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		let refresh = this._planUsageRefreshes.get(account);
 		if (!refresh) {
 			const configDir = account === CLAUDE_DEFAULT_ACCOUNT || account.trim() === '' ? undefined : expandClaudeConfigDir(account);
-			refresh = this._fetchPlanUsage(configDir)
+			// An API account pays by the token: it has no plan limits to read
+			const fetched = configDir && findClaudeAccountApi(this._configurationService, configDir)
+				? Promise.resolve<IClaudePlanUsage>({ available: false, windows: [], observedAt: Date.now() })
+				: this._fetchPlanUsage(configDir);
+			refresh = fetched
 				.then(usage => {
 					this._planUsages[account] = usage;
 					this._configurationService.publishRootTransientValues?.({ [CLAUDE_PLAN_USAGE_META_KEY]: { ...this._planUsages } });
@@ -2119,19 +2123,26 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	 * account the chat runs on: the account the user's own `claude` is signed
 	 * in to, or one of the accounts the client lists, each described by whom it
 	 * is signed in as. `undefined` while the client lists none, so the picker
-	 * shows only for a user with more than one account. Fixed once the chat has
-	 * started, since its conversation is kept under that account.
+	 * shows only for a user with more than one account. Changeable at any
+	 * time: the next turn relaunches `claude` on the account picked and resumes
+	 * the conversation there, since every account shares the user's
+	 * transcripts (see `prepareClaudeAccountDirectory`).
 	 */
 	private async _resolveAccountConfigProperty() {
 		const accounts = readClaudeAccounts(this._configurationService);
 		if (accounts.length === 0) {
 			return undefined;
 		}
-		const statuses = await getClaudeAccountStatuses(accounts.map(account => account.configDir));
+		const statuses = await getClaudeAccountStatuses(accounts);
 		const describe = (configDir: string) => {
 			const status = statuses.get(configDir);
 			if (!status) {
 				return localize('claude.sessionConfig.account.unknown', "Sign-in status not known yet.");
+			}
+			if (status.apiBaseUrl) {
+				return status.loggedIn
+					? localize('claude.sessionConfig.account.api', "API key for {0}.", status.apiBaseUrl)
+					: localize('claude.sessionConfig.account.apiNoKey', "No API key for {0}. Run Claude: Show Accounts to set one.", status.apiBaseUrl);
 			}
 			if (!status.loggedIn) {
 				return localize('claude.sessionConfig.account.signedOut', "Not signed in. Run Claude: Sign In to Account.");
@@ -2154,8 +2165,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 				...accounts.map(account => describe(account.configDir)),
 			],
 			default: CLAUDE_DEFAULT_ACCOUNT,
-			sessionMutable: false,
-			chatMutable: false,
+			sessionMutable: true,
+			chatMutable: true,
 		});
 	}
 

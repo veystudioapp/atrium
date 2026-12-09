@@ -15,6 +15,7 @@ import { IAgentHostMacAccessibilityTrustService } from './agentHostMacAccessibil
 import { IAgentHostSystemWakeService } from './agentHostSystemWakeService.js';
 import { flushAgentHostTelemetry } from './agentHostTelemetryService.js';
 import { IAgentHostAuthenticationController } from './agentHostAuthenticationService.js';
+import { writeClaudeAccountApiKey } from './claude/claudeAccounts.js';
 
 const SHUTDOWN_DRAIN_TIMEOUT_MS = 1000;
 const PROVIDER_SHUTDOWN_TIMEOUT_MS = 1500;
@@ -205,6 +206,11 @@ export class AgentHostManagementService implements IAgentHostManagementService {
 	async setSystemNetworkOnline(online: boolean): Promise<void> {
 		this._logService.info(`[AgentHost] Network is ${online ? 'online' : 'offline'}`);
 		this._systemWake.setNetworkOnline(online);
+	}
+
+	setClaudeAccountApiKey(configDir: string, apiKey: string | undefined): Promise<void> {
+		this._logService.info(`[AgentHost] ${apiKey === undefined ? 'Forgetting' : 'Keeping'} the API key of the Claude account in ${configDir}`);
+		return writeClaudeAccountApiKey(configDir, apiKey);
 	}
 
 	async reportMacAccessibilityTrustChange(): Promise<void> {

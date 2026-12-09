@@ -750,6 +750,10 @@ export class LocalAgentHostServiceClient extends Disposable implements IAgentHos
 		return this._getManagementService().retryManagedPlugins(provider, session, chat);
 	}
 
+	setClaudeAccountApiKey(configDir: string, apiKey: string | undefined): Promise<void> {
+		return this._getManagementService().setClaudeAccountApiKey(configDir, apiKey);
+	}
+
 	async listPluginMarketplaces(provider: string, session?: URI, chat?: URI) {
 		const client = await this._getPluginManagementClient();
 		return client.listPluginMarketplaces!(provider, session, chat);

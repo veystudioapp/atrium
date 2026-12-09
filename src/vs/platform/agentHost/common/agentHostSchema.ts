@@ -1015,6 +1015,16 @@ export const platformRootSchema = createSchema({
 			properties: {
 				name: { type: 'string', title: localize('agentHost.config.claudeAccounts.name', "Name") },
 				configDir: { type: 'string', title: localize('agentHost.config.claudeAccounts.configDir', "Configuration Directory") },
+				api: {
+					type: 'object',
+					title: localize('agentHost.config.claudeAccounts.api', "API Endpoint"),
+					properties: {
+						baseUrl: { type: 'string', title: localize('agentHost.config.claudeAccounts.api.baseUrl', "Base URL") },
+						model: { type: 'string', title: localize('agentHost.config.claudeAccounts.api.model', "Model") },
+						fastModel: { type: 'string', title: localize('agentHost.config.claudeAccounts.api.fastModel', "Fast Model") },
+					},
+					required: ['baseUrl'],
+				},
 			},
 			required: ['name', 'configDir'],
 		},
