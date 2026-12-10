@@ -1,0 +1,22 @@
+{
+	"displayName": "ClickUpboard",
+	"description": "A board of the tasks of a ClickUp list, with each task placed by the names and statuses of its subtasks.",
+	"command.category": "ClickUpboard",
+	"command.open": "Open Board",
+	"command.refresh": "Refresh Board",
+	"command.selectList": "Select List",
+	"command.setToken": "Set API Token",
+	"command.removeToken": "Remove API Token",
+	"configuration.list": "The ClickUp list that the board shows: its ID, or the URL of the list in ClickUp.",
+	"configuration.refreshInterval": "How often, in seconds, the open board reloads the list from ClickUp.",
+	"configuration.includeClosed": "Include the tasks and subtasks that are closed in ClickUp.",
+	"configuration.github.enabled": "Show the GitHub pull requests of each task: those whose title, branch or description names the task as `CU-<task ID>` or links to it. Uses the GitHub CLI (`gh`) and its sign-in.",
+	"configuration.github.repositories": "The GitHub repositories (`owner/name`) whose pull requests the board shows. Leave it empty to use the GitHub remotes of the git repositories open in the workspace.",
+	"configuration.github.ghPath": "The path of the GitHub CLI (`gh`). Leave it empty to run `gh` from the `PATH`.",
+	"configuration.phases": "The columns of the board, from left to right.",
+	"configuration.defaultPhase": "The column of a task that no rule matches.",
+	"configuration.rules": "Rules that place a task in a column. Each rule matches a subtask by name (or, without `subtask`, the task itself) and status. When several rules match a task, the column furthest to the right wins. Names and statuses match whole and ignore case; write `/pattern/` for a regular expression.",
+	"configuration.rules.subtask": "The name of the subtask that the rule matches. Leave it out to match the status of the task itself.",
+	"configuration.rules.status": "The status, or statuses, that the subtask (or task) must have. Leave it out to match any status.",
+	"configuration.rules.phase": "The column of the task when the rule matches."
+}

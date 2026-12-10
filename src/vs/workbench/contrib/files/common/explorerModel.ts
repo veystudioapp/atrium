@@ -22,7 +22,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { assertReturnsDefined } from '../../../../base/common/types.js';
 import { IFilesConfigurationService } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { IMarkdownString } from '../../../../base/common/htmlContent.js';
-import { runOnChange } from '../../../../base/common/observable.js';
+import { derived, runOnChange } from '../../../../base/common/observable.js';
 import { IProjectsService } from '../../../services/projects/common/projects.js';
 
 export class ExplorerModel implements IDisposable {
@@ -39,13 +39,21 @@ export class ExplorerModel implements IDisposable {
 		filesConfigService: IFilesConfigurationService,
 		projectsService: IProjectsService,
 	) {
-		// The Explorer shows the active project only
-		const setRoots = (activeProject: IWorkspaceFolder | undefined) => this._roots = (activeProject ? [activeProject] : this.contextService.getWorkspace().folders)
-			.map(folder => new ExplorerItem(folder.uri, fileService, configService, filesConfigService, undefined, true, false, false, false, folder.name));
-		setRoots(projectsService.activeProject.get());
+		// The Explorer shows the active project only, where its views show it, such as a worktree of the chat the user selected
+		const setRoots = (activeProject: IWorkspaceFolder | undefined, location: URI | undefined) => this._roots = activeProject
+			? [location && !this.uriIdentityService.extUri.isEqual(location, activeProject.uri)
+				? new ExplorerItem(location, fileService, configService, filesConfigService, undefined, true, false, false, false, basenameOrAuthority(location))
+				: new ExplorerItem(activeProject.uri, fileService, configService, filesConfigService, undefined, true, false, false, false, activeProject.name)]
+			: this.contextService.getWorkspace().folders.map(folder => new ExplorerItem(folder.uri, fileService, configService, filesConfigService, undefined, true, false, false, false, folder.name));
+		const root = derived(reader => ({ project: projectsService.activeProject.read(reader), location: projectsService.activeLocation.read(reader) }));
+		const initial = root.get();
+		setRoots(initial.project, initial.location);
 
-		this._listener = runOnChange(projectsService.activeProject, activeProject => {
-			setRoots(activeProject);
+		this._listener = runOnChange(root, ({ project, location }, previous) => {
+			if (project === previous.project && this.uriIdentityService.extUri.isEqual(location, previous.location)) {
+				return;
+			}
+			setRoots(project, location);
 			this._onDidChangeRoots.fire();
 		});
 	}
@@ -81,7 +89,9 @@ export class ExplorerModel implements IDisposable {
 			}
 		}
 
-		return null;
+		// A root outside the workspace's folders, such as the worktree the active project shows
+		const root = this.roots.find(r => this.uriIdentityService.extUri.isEqualOrParent(resource, r.resource));
+		return root?.find(resource) ?? null;
 	}
 
 	dispose(): void {

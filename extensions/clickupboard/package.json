@@ -1,0 +1,239 @@
+{
+  "name": "clickupboard",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "10.0.0",
+  "publisher": "vscode",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "main": "./out/extension",
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onWebviewPanel:clickupboard.board"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "clickupboard.open",
+        "title": "%command.open%",
+        "category": "%command.category%",
+        "icon": "$(project)"
+      },
+      {
+        "command": "clickupboard.refresh",
+        "title": "%command.refresh%",
+        "category": "%command.category%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "clickupboard.selectList",
+        "title": "%command.selectList%",
+        "category": "%command.category%"
+      },
+      {
+        "command": "clickupboard.setToken",
+        "title": "%command.setToken%",
+        "category": "%command.category%"
+      },
+      {
+        "command": "clickupboard.removeToken",
+        "title": "%command.removeToken%",
+        "category": "%command.category%"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "clickupboard.refresh",
+          "when": "activeWebviewPanelId == 'clickupboard.board'",
+          "group": "navigation"
+        },
+        {
+          "command": "clickupboard.selectList",
+          "when": "activeWebviewPanelId == 'clickupboard.board'",
+          "group": "1_clickupboard"
+        }
+      ]
+    },
+    "configuration": [
+      {
+        "title": "%displayName%",
+        "properties": {
+          "clickupboard.list": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.list%"
+          },
+          "clickupboard.refreshInterval": {
+            "type": "number",
+            "default": 120,
+            "minimum": 30,
+            "markdownDescription": "%configuration.refreshInterval%"
+          },
+          "clickupboard.includeClosed": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%configuration.includeClosed%"
+          },
+          "clickupboard.github.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%configuration.github.enabled%"
+          },
+          "clickupboard.github.repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "%configuration.github.repositories%"
+          },
+          "clickupboard.github.ghPath": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.github.ghPath%"
+          },
+          "clickupboard.phases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "Not Started",
+              "In Development",
+              "On Dev",
+              "BrSE UAT",
+              "PM UAT",
+              "Done"
+            ],
+            "markdownDescription": "%configuration.phases%"
+          },
+          "clickupboard.defaultPhase": {
+            "type": "string",
+            "default": "Not Started",
+            "markdownDescription": "%configuration.defaultPhase%"
+          },
+          "clickupboard.rules": {
+            "type": "array",
+            "markdownDescription": "%configuration.rules%",
+            "items": {
+              "type": "object",
+              "required": [
+                "phase"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subtask": {
+                  "type": "string",
+                  "markdownDescription": "%configuration.rules.subtask%"
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "markdownDescription": "%configuration.rules.status%"
+                },
+                "phase": {
+                  "type": "string",
+                  "markdownDescription": "%configuration.rules.phase%"
+                }
+              }
+            },
+            "default": [
+              {
+                "subtask": "implement",
+                "status": "in progress",
+                "phase": "In Development"
+              },
+              {
+                "subtask": "implement",
+                "status": [
+                  "review",
+                  "approved",
+                  "complete",
+                  "done",
+                  "closed"
+                ],
+                "phase": "On Dev"
+              },
+              {
+                "subtask": "/^brse\\s*uat$/i",
+                "status": [
+                  "in progress",
+                  "review",
+                  "pending"
+                ],
+                "phase": "BrSE UAT"
+              },
+              {
+                "subtask": "/^brse\\s*uat$/i",
+                "status": [
+                  "approved",
+                  "complete",
+                  "done",
+                  "closed"
+                ],
+                "phase": "PM UAT"
+              },
+              {
+                "subtask": "/^pm\\s*uat$/i",
+                "status": [
+                  "in progress",
+                  "review",
+                  "pending"
+                ],
+                "phase": "PM UAT"
+              },
+              {
+                "subtask": "/^pm\\s*uat$/i",
+                "status": [
+                  "approved",
+                  "complete",
+                  "done",
+                  "closed"
+                ],
+                "phase": "Done"
+              },
+              {
+                "status": [
+                  "complete",
+                  "done",
+                  "closed"
+                ],
+                "phase": "Done"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "gulp compile-extension:clickupboard",
+    "watch": "gulp watch-extension:clickupboard"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/microsoft/vscode.git"
+  },
+  "devDependencies": {
+    "@types/node": "24.x"
+  }
+}

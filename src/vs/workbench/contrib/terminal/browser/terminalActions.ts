@@ -1778,10 +1778,10 @@ export function refreshTerminalActions(detectedProfiles: ITerminalProfile[]): ID
 			}
 
 			const folders = workspaceContextService.getWorkspace().folders;
-			const activeProject = projectsService.activeProject.get();
-			if (folders.length > 1 && activeProject) {
-				// multi-root workspace, start in the active project
-				cwd = activeProject.uri;
+			const activeLocation = projectsService.activeLocation.get();
+			if (folders.length > 1 && activeLocation) {
+				// multi-root workspace, start where the active project shows, such as the worktree of the selected chat
+				cwd = activeLocation;
 			} else if (folders.length > 1) {
 				// multi-root workspace, create root picker
 				const options: IPickOptions<IQuickPickItem> = {
@@ -1843,7 +1843,7 @@ export async function createNewTerminal(c: ITerminalServicesCollection, accessor
 			// single root or a context-specific default is available.
 			instance = await c.service.createTerminal(eventOrOptions);
 		} else {
-			const cwd = projectsService.activeProject.get()?.uri ?? (await instantiationService.invokeFunction(pickTerminalCwd))?.cwd;
+			const cwd = projectsService.activeLocation.get() ?? (await instantiationService.invokeFunction(pickTerminalCwd))?.cwd;
 			if (!cwd) {
 				// Don't create the instance if the workspace picker was canceled
 				return;

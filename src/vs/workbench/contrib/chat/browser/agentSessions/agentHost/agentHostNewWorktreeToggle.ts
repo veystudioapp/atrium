@@ -32,10 +32,18 @@ import { AGENT_HOST_WORKTREE_SEND_CHOICE_TARGET_ID, IAgentHostWorktreeSendChoice
 import { markOnboardingTarget, resolveOnboardingTarget } from '../../../../onboarding/browser/spotlight/onboardingTarget.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../base/common/uri.js';
+import { onUnexpectedError } from '../../../../../../base/common/errors.js';
+import { isUntitledChatSession } from '../../../common/model/chatUri.js';
+import { IAgentHostNewSessionFolderService } from './agentHostNewSessionFolderService.js';
+import { getLocalAgentHostSessionProvider } from './agentHostSessionUri.js';
+import { IAgentHostUntitledProvisionalSessionService } from './agentHostUntitledProvisionalSessionService.js';
 import './media/agentHostChatInputPicker.css';
 
-/** Whether the chat input offers New Worktree as a checkbox rather than the folder chip: while the folder has no worktrees. */
-export const ChatAgentHostNewWorktreeToggleVisible = new RawContextKey<boolean>('chatAgentHostNewWorktreeToggleVisible', false, { type: 'boolean', description: localize('chatAgentHostNewWorktreeToggleVisible', "Whether the chat input offers New Worktree as a checkbox, as the folder has no worktrees.") });
+/**
+ * Whether the chat input offers New Worktree as a checkbox: where the folder chip offers worktrees, while the folder has none;
+ * elsewhere, such as in a multi-root window, while the new chat's folder is a Git repository.
+ */
+export const ChatAgentHostNewWorktreeToggleVisible = new RawContextKey<boolean>('chatAgentHostNewWorktreeToggleVisible', false, { type: 'boolean', description: localize('chatAgentHostNewWorktreeToggleVisible', "Whether the chat input offers New Worktree as a checkbox for a new chat whose folder is a Git repository.") });
 /** Whether the chat input shows the folder chip: while it offers more than the folder the session works in already. */
 export const ChatAgentHostFolderChipVisible = new RawContextKey<boolean>('chatAgentHostFolderChipVisible', false, { type: 'boolean', description: localize('chatAgentHostFolderChipVisible', "Whether the chat input shows the folder chip, as it offers more than the folder the session works in already.") });
 /** Whether the session of the chat input is to work in a new worktree of its folder. */
@@ -109,6 +117,19 @@ export const agentHostWorktreeChoicesWhen = ContextKeyExpr.and(
 );
 
 /**
+ * Where the chat input may show the New Worktree checkbox: a new chat of the local agent host in a local editor window, in
+ * any workspace shape. {@link ChatAgentHostNewWorktreeToggleVisible} tells whether its session can work in a new worktree.
+ */
+const agentHostNewWorktreeToggleWhen = ContextKeyExpr.and(
+	ChatContextKeys.enabled,
+	ChatContextKeyExprs.isAgentHostSession,
+	ContextKeyExpr.regex(ChatContextKeys.chatSessionType.key, /^agent-host-/),
+	RemoteNameContext.isEqualTo(''),
+	IsSessionsWindowContext.negate(),
+	ChatAgentHostNewWorktreeToggleVisible,
+);
+
+/**
  * Keeps the {@link ChatAgentHostNewWorktreeToggleVisible}, {@link ChatAgentHostFolderChipVisible} and
  * {@link ChatAgentHostNewWorktreeSelected} of a chat widget's input as its session's worktree choices are: as the folder comes to have worktrees or no longer has any, and as the
  * widget shows another session.
@@ -121,16 +142,38 @@ export class AgentHostNewWorktreeToggle extends Disposable {
 		@IConfigurationService configurationService: IConfigurationService,
 		@IAgentHostWorktreeSendChoiceService sendChoice: IAgentHostWorktreeSendChoiceService,
 		@IAgentsModeService agentsModeService: IAgentsModeService,
+		@IAgentHostUntitledProvisionalSessionService provisional: IAgentHostUntitledProvisionalSessionService,
+		@IAgentHostNewSessionFolderService folderService: IAgentHostNewSessionFolderService,
 	) {
 		super();
 		const choices = this._register(instantiationService.createInstance(AgentHostWorktreeFolderChoices, () => widget.viewModel?.sessionResource));
 		/** The new chats whose New Worktree it preselected, or tried to: once each, whatever the user changes after. */
 		const preselected = new ResourceSet();
+		/** The new chats whose configuration it is preparing, so that an update while one is under way does not start another. */
+		const preparing = new ResourceSet();
 		const visible = ChatAgentHostNewWorktreeToggleVisible.bindTo(widget.scopedContextKeyService);
 		const chipVisible = ChatAgentHostFolderChipVisible.bindTo(widget.scopedContextKeyService);
 		const selected = ChatAgentHostNewWorktreeSelected.bindTo(widget.scopedContextKeyService);
+		/**
+		 * Where the folder chip does not offer worktrees, such as in a multi-root window: whether the new chat can work in a new
+		 * worktree of its folder, once its configuration, which it prepares here if nothing did yet, tells so.
+		 */
+		const canWorkInNewWorktreeOfItsFolder = () => {
+			const resource = widget.viewModel?.sessionResource;
+			if (!resource || !isUntitledChatSession(resource) || !getLocalAgentHostSessionProvider(resource)) {
+				return false;
+			}
+			if (choices.canWorkInNewWorktree()) {
+				return true;
+			}
+			if (!preparing.has(resource)) {
+				preparing.add(resource);
+				provisional.prepareSessionConfig(resource).catch(onUnexpectedError).finally(() => preparing.delete(resource));
+			}
+			return false;
+		};
 		const update = () => {
-			visible.set(choices.offersOnlyNewWorktree());
+			visible.set(choices.isActive() ? choices.offersOnlyNewWorktree() : canWorkInNewWorktreeOfItsFolder());
 			chipVisible.set(choices.offersChoices());
 			selected.set(choices.isNewWorktreeSelected());
 			// As the user answered before, once its configuration tells it can work in a new worktree
@@ -148,6 +191,12 @@ export class AgentHostNewWorktreeToggle extends Disposable {
 		};
 		this._register(choices.onDidChange(update));
 		this._register(widget.onDidChangeViewModel(update));
+		// A new chat moved to another folder, such as another project, is configured for that folder
+		this._register(folderService.onDidChangeFolder(resource => {
+			if (extUriBiasedIgnorePathCase.isEqual(resource, widget.viewModel?.sessionResource)) {
+				update();
+			}
+		}));
 		this._register(configurationService.onDidChangeConfiguration(e => {
 			// The worktrees follow by themselves, read once for the window
 			if (e.affectsConfiguration(ChatConfiguration.EditorWindowEnableWorktree)) {
@@ -207,7 +256,7 @@ export class ToggleAgentHostNewWorktreeAction extends Action2 {
 				id: MenuId.ChatInputSecondary,
 				group: 'navigation',
 				order: 1.1,
-				when: ContextKeyExpr.and(agentHostWorktreeChoicesWhen, ChatAgentHostNewWorktreeToggleVisible),
+				when: agentHostNewWorktreeToggleWhen,
 			}],
 		});
 	}

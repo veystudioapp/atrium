@@ -42,6 +42,18 @@ export interface IProjectsService {
 	/** Makes the project of the given folder the active one. Does nothing for a folder that is no project of the window. */
 	setActiveProject(folder: URI): void;
 
+	/**
+	 * Where the views of the active project show it: the worktree of the project that the chat the user selected works in,
+	 * else the project's own folder. `undefined` when the window has no folder.
+	 */
+	readonly activeLocation: IObservable<URI | undefined>;
+
+	/**
+	 * Has the views show the project of `project` at `location`, such as a worktree of its repository, or at its own folder
+	 * when `location` is `undefined`. Not remembered across reloads. Does nothing for a folder that is no project of the window.
+	 */
+	setProjectLocation(project: URI, location: URI | undefined): void;
+
 	/** What the chats of each project are doing, by the string of the project's folder; a project without any is absent. */
 	readonly activities: IObservable<ReadonlyMap<string, IProjectActivity>>;
 

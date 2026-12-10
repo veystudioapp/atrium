@@ -1836,8 +1836,8 @@ export class HistoryService extends Disposable implements IHistoryService {
 			return undefined;
 		}
 
-		// Multiple folders: the active project, if it matches
-		const activeProject = this.projectsService.activeProject.get()?.uri;
+		// Multiple folders: the active project where its views show it, if it matches
+		const activeProject = this.projectsService.activeLocation.get();
 		if (activeProject && (!schemeFilter || activeProject.scheme === schemeFilter) && (!authorityFilter || activeProject.authority === authorityFilter)) {
 			return activeProject;
 		}

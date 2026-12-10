@@ -3,7 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, IDisposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Schemas } from '../../../../base/common/network.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
+import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { IWorkspaceTrustEnablementService, IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
+import { ChatEditorInput } from '../../chat/browser/widgetHosts/editor/chatEditorInput.js';
+import { IFilesConfiguration } from '../../files/common/files.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { isEqualOrParent } from '../../../../base/common/resources.js';
@@ -11,7 +20,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IProjectActivity, IProjectsService, ProjectActivityKind } from '../../../services/projects/common/projects.js';
 import { AgentSessionStatus } from '../../chat/browser/agentSessions/agentSessionsModel.js';
-import { getAgentSessionWorktreeFolder } from '../../chat/browser/agentSessions/agentSessionsFilter.js';
+import { getAgentSessionWorktree, getAgentSessionWorktreeFolder } from '../../chat/browser/agentSessions/agentSessionsFilter.js';
 import { IAgentSessionsService } from '../../chat/browser/agentSessions/agentSessionsService.js';
 import { ISCMRepository, ISCMViewService } from '../../scm/common/scm.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -35,31 +44,152 @@ class ProjectSourceControlContribution extends Disposable implements IWorkbenchC
 	constructor(
 		@IProjectsService private readonly projectsService: IProjectsService,
 		@ISCMViewService private readonly scmViewService: ISCMViewService,
+		@ICommandService private readonly commandService: ICommandService,
+		@ILogService private readonly logService: ILogService,
 	) {
 		super();
 
 		this._register(autorun(reader => {
 			this.projectsService.activeProject.read(reader);
+			this.projectsService.activeLocation.read(reader);
 			this.showActiveProjectRepositories();
+			this.openActiveLocationRepository();
 		}));
 		this._register(this.scmViewService.onDidChangeRepositories(() => this.showActiveProjectRepositories()));
 	}
 
 	private showActiveProjectRepositories(): void {
-		const activeProject = this.projectsService.activeProject.get();
-		if (!activeProject) {
+		const location = this.projectsService.activeLocation.get();
+		if (!location) {
 			return;
 		}
 
 		const isOfActiveProject = (repository: ISCMRepository) => {
 			const rootUri = repository.provider.rootUri;
-			return !!rootUri && (isEqualOrParent(rootUri, activeProject.uri) || isEqualOrParent(activeProject.uri, rootUri));
+			return !!rootUri && (isEqualOrParent(rootUri, location) || isEqualOrParent(location, rootUri));
 		};
 		this.scmViewService.visibleRepositories = this.scmViewService.repositories.filter(isOfActiveProject);
+	}
+
+	/**
+	 * Has Git open the repository of where the active project shows when that is outside the project's folder, such as the
+	 * worktree of the selected chat, which Git does not find in the workspace's folders. Git answers with the repository it
+	 * has open already, if any. Hidden again, not closed, as the project goes back to its folder.
+	 */
+	private openActiveLocationRepository(): void {
+		const project = this.projectsService.activeProject.get();
+		const location = this.projectsService.activeLocation.get();
+		if (!project || !location || location.scheme !== Schemas.file || isEqualOrParent(location, project.uri)) {
+			return;
+		}
+		this.commandService.executeCommand('git.openRepository', location.fsPath).catch(error => {
+			this.logService.warn(`[projects] Could not open the repository of ${location.toString()} in Source Control`, error);
+		});
 	}
 }
 
 registerWorkbenchContribution2(ProjectSourceControlContribution.ID, ProjectSourceControlContribution, WorkbenchPhase.AfterRestored);
+
+/**
+ * Has the views of a project show the worktree that the chat the user selected works in: as a chat editor becomes active,
+ * its project shows at the chat's worktree, and every other project at its own folder; a chat that works in its project's
+ * folder brings the project back there. Another editor, such as a file of the worktree, leaves the projects where they show.
+ * While a project shows outside the workspace's folders, its location is watched for file changes, as the Explorer shows them.
+ */
+class ProjectWorktreeLocationContribution extends Disposable implements IWorkbenchContribution {
+
+	static readonly ID = 'workbench.contrib.projectWorktreeLocation';
+
+	private readonly locationWatcher = this._register(new MutableDisposable());
+
+	constructor(
+		@IProjectsService private readonly projectsService: IProjectsService,
+		@IEditorService private readonly editorService: IEditorService,
+		@IAgentSessionsService private readonly agentSessionsService: IAgentSessionsService,
+		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
+		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
+		@IFileService private readonly fileService: IFileService,
+		@IConfigurationService private readonly configurationService: IConfigurationService,
+		@IWorkspaceTrustEnablementService private readonly workspaceTrustEnablementService: IWorkspaceTrustEnablementService,
+		@IWorkspaceTrustManagementService private readonly workspaceTrustManagementService: IWorkspaceTrustManagementService,
+	) {
+		super();
+
+		this._register(this.editorService.onDidActiveEditorChange(() => this.followSelectedChat()));
+		// A chat's worktree becomes known once its first request made it
+		this._register(this.agentSessionsService.model.onDidChangeSessions(() => this.followSelectedChat()));
+		this.followSelectedChat();
+
+		this._register(autorun(reader => {
+			const project = this.projectsService.activeProject.read(reader);
+			const location = this.projectsService.activeLocation.read(reader);
+			this.locationWatcher.value = project && location ? this.watchOutsideWorkspace(project.uri, location) : undefined;
+			if (project && location) {
+				this.inheritTrust(project.uri, location).catch(onUnexpectedError);
+			}
+		}));
+	}
+
+	/**
+	 * Trusts `location`, a worktree of the project of `project` outside the workspace's folders, where that project is trusted:
+	 * its files then open without asking, as for a worktree the window's folder moves to.
+	 */
+	private async inheritTrust(project: URI, location: URI): Promise<void> {
+		if (this.workspaceContextService.getWorkspaceFolder(location) || !this.workspaceTrustEnablementService.isWorkspaceTrustEnabled()) {
+			return;
+		}
+		if ((await this.workspaceTrustManagementService.getUriTrustInfo(location)).trusted) {
+			return;
+		}
+		if ((await this.workspaceTrustManagementService.getUriTrustInfo(project)).trusted) {
+			await this.workspaceTrustManagementService.setUrisTrust([location], true);
+		}
+	}
+
+	private followSelectedChat(): void {
+		const editor = this.editorService.activeEditor;
+		if (!(editor instanceof ChatEditorInput)) {
+			return;
+		}
+		const target = editor.sessionResource && this.getWorktreeLocation(editor.sessionResource);
+		const extUri = this.uriIdentityService.extUri;
+		for (const project of this.projectsService.projects.get()) {
+			this.projectsService.setProjectLocation(project.uri, target && extUri.isEqual(target.project, project.uri) ? target.location : undefined);
+		}
+	}
+
+	/** The project the chat of `resource` works in a worktree of, and where that project is in the worktree. */
+	private getWorktreeLocation(resource: URI): { readonly project: URI; readonly location: URI } | undefined {
+		const session = this.agentSessionsService.getSession(resource);
+		const extUri = this.uriIdentityService.extUri;
+		const worktree = session && !session.isArchived() ? getAgentSessionWorktree(session, extUri) : undefined;
+		if (!worktree) {
+			return undefined;
+		}
+		// The project of the worktree's repository: the active one where several are folders of that repository
+		const candidates = this.projectsService.projects.get().filter(project => extUri.isEqualOrParent(project.uri, worktree.repository));
+		const activeProject = this.projectsService.activeProject.get();
+		const project = candidates.find(candidate => extUri.isEqual(candidate.uri, activeProject?.uri)) ?? candidates[0];
+		if (!project) {
+			return undefined;
+		}
+		// A project that is a folder inside its repository is the same folder inside the worktree
+		const relative = extUri.relativePath(worktree.repository, project.uri);
+		return { project: project.uri, location: relative ? extUri.joinPath(worktree.folder, relative) : worktree.folder };
+	}
+
+	/** Watches `location` for the Explorer while it is outside the workspace's folders, with the watcher excludes of `project`. */
+	private watchOutsideWorkspace(project: URI, location: URI): IDisposable | undefined {
+		if (this.workspaceContextService.getWorkspaceFolder(location)) {
+			return undefined;
+		}
+		const watcherExclude = this.configurationService.getValue<IFilesConfiguration>({ resource: project }).files?.watcherExclude ?? {};
+		const excludes = Object.keys(watcherExclude).filter(key => key && watcherExclude[key] === true);
+		return this.fileService.watch(location, { recursive: true, excludes });
+	}
+}
+
+registerWorkbenchContribution2(ProjectWorktreeLocationContribution.ID, ProjectWorktreeLocationContribution, WorkbenchPhase.AfterRestored);
 
 /**
  * Tells the projects what their chats are doing, for the badges of the projects bar: how many wait on the user, else

@@ -9,6 +9,8 @@ import { getOrSet } from '../../../../../base/common/map.js';
 import { equals } from '../../../../../base/common/objects.js';
 import { localize } from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { Schemas } from '../../../../../base/common/network.js';
+import { IExtUri } from '../../../../../base/common/resources.js';
 import { registerAction2, Action2, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { getSessionWorktreeFolder, getWorktreeFilterKey, getWorktreeFilterOptions, ISessionWorktreeFolder, IWorktreeFilterOption } from '../../common/sessionWorktreeFolders.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -91,6 +93,15 @@ export function getAgentSessionWorktreeFolder(session: IAgentSession): ISessionW
 	const path = (value: unknown) => typeof value === 'string' && value ? URI.file(value) : undefined;
 	const metadata = session.metadata;
 	return getSessionWorktreeFolder(path(metadata?.worktreePath) ?? path(metadata?.workingDirectoryPath), path(metadata?.repositoryPath));
+}
+
+/**
+ * The worktree a local session works in, with its repository: a worktree outside the repository's folder, such as one that
+ * VS Code created at `<repo>.worktrees/<name>`. `undefined` for a session that works in a folder of the repository itself.
+ */
+export function getAgentSessionWorktree(session: IAgentSession, extUri: IExtUri): ISessionWorktreeFolder | undefined {
+	const worktree = getAgentSessionWorktreeFolder(session);
+	return worktree && worktree.folder.scheme === Schemas.file && !extUri.isEqualOrParent(worktree.folder, worktree.repository) ? worktree : undefined;
 }
 
 export class AgentSessionsFilter extends Disposable implements Required<IAgentSessionsFilter> {

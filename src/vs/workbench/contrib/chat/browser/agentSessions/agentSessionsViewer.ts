@@ -44,7 +44,9 @@ import { MarkdownString, IMarkdownString } from '../../../../../base/common/html
 import { AgentSessionHoverWidget } from './agentSessionHoverWidget.js';
 import { AgentSessionChatToolbar, AgentSessionProviders, getAgentSessionProvider, getAgentSessionProviderIcon } from './agentSessions.js';
 import { agentSessionNeedsInputForeground } from '../../../../common/agentsColors.js';
-import { AgentSessionsGrouping, AgentSessionsSorting } from './agentSessionsFilter.js';
+import { AgentSessionsGrouping, AgentSessionsSorting, getAgentSessionWorktree } from './agentSessionsFilter.js';
+import { renderIcon } from '../../../../../base/browser/ui/iconLabel/iconLabels.js';
+import { basename, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { autorun, IObservable } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -79,6 +81,7 @@ interface IAgentSessionItemTemplate {
 
 	// Column 2 Row 2
 	readonly harnessIcon: HTMLElement;
+	readonly worktree: HTMLElement;
 	readonly harnessSeparator: HTMLElement;
 	readonly diffContainer: HTMLElement;
 	readonly diffAddedSpan: HTMLSpanElement;
@@ -294,6 +297,7 @@ export class AgentSessionRenderer extends Disposable implements ICompressibleTre
 					]),
 					h('div.agent-session-details-row', [
 						h('div.agent-session-harness-icon@harnessIcon'),
+						h('div.agent-session-worktree@worktree'),
 						h('span.agent-session-separator@harnessSeparator'),
 						h('div.agent-session-badge@badge'),
 						h('span.agent-session-separator@separator'),
@@ -335,6 +339,7 @@ export class AgentSessionRenderer extends Disposable implements ICompressibleTre
 			pendingVoiceIndicator: elements.pendingVoiceIndicator,
 			titleToolbar,
 			harnessIcon: elements.harnessIcon,
+			worktree: elements.worktree,
 			harnessSeparator: elements.harnessSeparator,
 			badge: elements.badge,
 			separator: elements.separator,
@@ -391,6 +396,9 @@ export class AgentSessionRenderer extends Disposable implements ICompressibleTre
 
 		// Harness - muted icon leading the details row
 		this.renderHarness(session.element, template);
+
+		// Worktree - next to the harness, for a session that works in a worktree rather than its repository's folder
+		this.renderWorktree(session.element, template);
 
 		// Title
 		const markdownTitle = new MarkdownString(session.element.label);
@@ -496,6 +504,25 @@ export class AgentSessionRenderer extends Disposable implements ICompressibleTre
 
 		template.elementDisposable.add(this.hoverService.setupDelayedHover(template.harnessIcon, {
 			content: session.providerLabel,
+			style: HoverStyle.Pointer,
+			position: { hoverPosition: HoverPosition.BELOW },
+		}, { groupId: 'agent.sessions' }));
+	}
+
+	private renderWorktree(session: IAgentSession, template: IAgentSessionItemTemplate): void {
+		clearNode(template.worktree);
+		const worktree = getAgentSessionWorktree(session, extUriBiasedIgnorePathCase);
+		template.worktree.classList.toggle('has-worktree', !!worktree);
+		if (!worktree) {
+			return;
+		}
+
+		const branch = getAgentSessionBranchName(session);
+		template.worktree.append(renderIcon(Codicon.worktree), h('span.agent-session-worktree-label', [branch ?? basename(worktree.folder)]).root);
+		template.elementDisposable.add(this.hoverService.setupDelayedHover(template.worktree, {
+			content: branch
+				? localize('agentSessionWorktreeHoverWithBranch', "Works in a worktree on branch {0}: {1}", branch, worktree.folder.fsPath)
+				: localize('agentSessionWorktreeHover', "Works in a worktree: {0}", worktree.folder.fsPath),
 			style: HoverStyle.Pointer,
 			position: { hoverPosition: HoverPosition.BELOW },
 		}, { groupId: 'agent.sessions' }));
@@ -1201,8 +1228,17 @@ export class AgentSessionsAccessibilityProvider implements IListAccessibilityPro
 			}
 			return localize('agentSessionParentItemAriaLabel', "{0} session {1}, {2} peer chats ({3}), created {4}", element.providerLabel, element.label, element.children.length, toStatusLabel(element.status), new Date(element.timing.created).toLocaleString());
 		}
+		if (getAgentSessionWorktree(element, extUriBiasedIgnorePathCase)) {
+			return localize('agentSessionWorktreeItemAriaLabel', "{0} session {1} in a worktree ({2}), created {3}", element.providerLabel, element.label, toStatusLabel(element.status), new Date(element.timing.created).toLocaleString());
+		}
 		return localize('agentSessionItemAriaLabel', "{0} session {1} ({2}), created {3}", element.providerLabel, element.label, toStatusLabel(element.status), new Date(element.timing.created).toLocaleString());
 	}
+}
+
+/** The branch a session works on, where its provider tells it. */
+function getAgentSessionBranchName(session: IAgentSession): string | undefined {
+	const branch = session.metadata?.branchName;
+	return typeof branch === 'string' && branch ? branch : undefined;
 }
 
 export interface IAgentSessionsFilterExcludes {

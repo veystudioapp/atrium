@@ -237,6 +237,31 @@
 				line-height: 1;
 			}
 
+			.agent-session-worktree {
+				/* the worktree a session works in, next to its harness: glyph and branch, muted like the harness */
+				display: flex;
+				align-items: center;
+				gap: 2px;
+				min-width: 0;
+				max-width: 50%;
+				flex-shrink: 1;
+
+				&:not(.has-worktree) {
+					display: none;
+				}
+
+				.codicon {
+					flex-shrink: 0;
+					font-size: var(--vscode-codiconFontSize-compact);
+				}
+
+				.agent-session-worktree-label {
+					overflow: hidden;
+					white-space: nowrap;
+					text-overflow: ellipsis;
+				}
+			}
+
 			.rendered-markdown {
 				p {
 					display: flex;

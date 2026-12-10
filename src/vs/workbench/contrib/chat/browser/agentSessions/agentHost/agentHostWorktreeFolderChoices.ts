@@ -412,7 +412,7 @@ export class AgentHostWorktreeFolderChoices extends Disposable {
 		return { key: property.key, values: config.values, worktree: values.includes('worktree'), inPlace: values.find(value => value !== 'worktree') as string | undefined };
 	}
 
-	/** Has the session work in a new worktree of its folder, or in the folder itself. */
+	/** Has the session work in a new worktree of its folder, or in the folder itself, also where {@link isActive} is not. */
 	private async _setIsolation(worktree: boolean, isolation = this._isolation(), folder?: URI, preselect = false): Promise<void> {
 		const sessionResource = this._sessionResource();
 		if (sessionResource && !preselect) {
@@ -423,7 +423,9 @@ export class AgentHostWorktreeFolderChoices extends Disposable {
 		if (!sessionResource || !provider || !isolation || !value || isolation.values[isolation.key] === value) {
 			return;
 		}
-		const workingDirectory = folder ?? this._newSessionFolderService.getFolder(sessionResource) ?? (this._agentsModeService.isActive ? this._windowFolder()?.current : this._workspaceContextService.getWorkspace().folders[0]?.uri);
+		// Outside Agents mode, the folder a new chat starts in, as its configuration was prepared for: in a multi-root window
+		// the active project's folder, not the first one
+		const workingDirectory = folder ?? this._newSessionFolderService.getFolder(sessionResource) ?? (this._agentsModeService.isActive ? this._windowFolder()?.current : this._newSessionFolderService.resolveNewSessionPrimary(sessionResource));
 		await this._provisional.applyConfigChange(sessionResource, provider, workingDirectory, { [isolation.key]: value });
 		this._onDidChange.fire();
 	}

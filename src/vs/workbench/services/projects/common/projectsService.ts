@@ -30,6 +30,14 @@ export class ProjectsService extends Disposable implements IProjectsService {
 		return projects.find(project => isEqual(project.uri, activeFolder)) ?? projects[0];
 	});
 
+	/** Where the views show each project that is not at its own folder, by the string of the project's folder. */
+	private readonly _locations = observableValue<ReadonlyMap<string, URI>>(this, new Map());
+
+	readonly activeLocation: IObservable<URI | undefined> = derived(this, reader => {
+		const project = this.activeProject.read(reader);
+		return project && (this._locations.read(reader).get(project.uri.toString()) ?? project.uri);
+	});
+
 	private readonly _activities = observableValue<ReadonlyMap<string, IProjectActivity>>(this, new Map());
 	readonly activities: IObservable<ReadonlyMap<string, IProjectActivity>> = this._activities;
 
@@ -68,6 +76,26 @@ export class ProjectsService extends Disposable implements IProjectsService {
 
 		this._activeFolder.set(project.uri, undefined);
 		this.storageService.store(ACTIVE_PROJECT_STORAGE_KEY, project.uri.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	}
+
+	setProjectLocation(project: URI, location: URI | undefined): void {
+		const folder = this._projects.get().find(candidate => isEqual(candidate.uri, project));
+		if (!folder) {
+			return;
+		}
+		const key = folder.uri.toString();
+		const target = location && !isEqual(location, folder.uri) ? location : undefined;
+		const current = this._locations.get();
+		if (isEqual(current.get(key), target)) {
+			return;
+		}
+		const locations = new Map(current);
+		if (target) {
+			locations.set(key, target);
+		} else {
+			locations.delete(key);
+		}
+		this._locations.set(locations, undefined);
 	}
 
 	setActivities(activities: ReadonlyMap<string, IProjectActivity>): void {
