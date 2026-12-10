@@ -49,41 +49,6 @@ body {
 	color: var(--vscode-descriptionForeground);
 }
 
-.view-switch {
-	display: inline-flex;
-	flex: none;
-	border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-	border-radius: 4px;
-	overflow: hidden;
-}
-
-.view-switch button {
-	padding: 3px 10px;
-	color: var(--vscode-foreground);
-	background: none;
-	border: none;
-	font: inherit;
-	cursor: pointer;
-}
-
-.view-switch button + button {
-	border-left: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-}
-
-.view-switch button:hover {
-	background-color: var(--vscode-toolbar-hoverBackground);
-}
-
-.view-switch button[aria-pressed="true"] {
-	color: var(--vscode-button-foreground);
-	background-color: var(--vscode-button-background);
-}
-
-.view-switch button:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
-}
-
 .content {
 	flex: 1;
 	display: flex;
@@ -91,13 +56,7 @@ body {
 	min-height: 0;
 }
 
-body[data-view="board"] .list,
-body[data-view="list"] .board {
-	display: none;
-}
-
-.task[hidden],
-.group[hidden] {
+.task[hidden] {
 	display: none;
 }
 
@@ -110,62 +69,6 @@ body[data-view="list"] .board {
 	overflow: auto;
 }
 
-.list {
-	flex: 1;
-	min-height: 0;
-	padding: 8px 16px 16px;
-	overflow: auto;
-}
-
-/*
- * The list view is one grid, so that its columns line up across all groups and rows: the groups,
- * rows and subtask blocks are subgrids. The name column takes the width that the other columns
- * leave, and names that don't fit end with an ellipsis. The table is never narrower than its
- * columns (with the name column at its minimum), so a narrow panel scrolls it horizontally.
- */
-.table {
-	display: grid;
-	grid-template-columns: minmax(360px, 1fr) 120px 110px 100px 140px 160px;
-	column-gap: 12px;
-	min-width: min-content;
-}
-
-.group,
-.rows,
-.task-rows,
-.subtasks,
-.row {
-	display: grid;
-	grid-template-columns: subgrid;
-	grid-column: 1 / -1;
-}
-
-.group {
-	margin-top: 8px;
-}
-
-.group-title {
-	grid-column: 1 / -1;
-	justify-self: start;
-}
-
-.group-title {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 6px 4px;
-	color: var(--vscode-foreground);
-	background: none;
-	border: none;
-	font: inherit;
-	font-weight: 600;
-	cursor: pointer;
-}
-
-.group-title:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-}
-
 .chevron {
 	width: 0;
 	height: 0;
@@ -176,141 +79,6 @@ body[data-view="list"] .board {
 	transition: transform 0.1s ease-out;
 }
 
-.group.collapsed .chevron {
-	transform: none;
-}
-
-.group.collapsed .rows {
-	display: none;
-}
-
-.row {
-	align-items: center;
-	min-height: 32px;
-	border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-}
-
-.row > :first-child {
-	padding-left: 12px;
-}
-
-.row > :last-child {
-	padding-right: 12px;
-}
-
-.row.header {
-	min-height: 26px;
-	color: var(--vscode-descriptionForeground);
-	font-size: 0.85em;
-}
-
-.row[data-url] {
-	cursor: pointer;
-}
-
-.row[data-url]:hover {
-	background-color: var(--vscode-list-hoverBackground);
-}
-
-.row[data-url]:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
-}
-
-.cell {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.cell.name {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding-left: calc(12px + var(--depth, 0) * 24px);
-}
-
-.expander {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	gap: 4px;
-	width: 36px;
-	padding: 0;
-	color: var(--vscode-descriptionForeground);
-	background: none;
-	border: none;
-	font: inherit;
-	font-size: 0.85em;
-	cursor: pointer;
-}
-
-.expander:hover {
-	color: var(--vscode-foreground);
-}
-
-.expander:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-}
-
-.task-rows.collapsed .subtasks {
-	display: none;
-}
-
-.task-rows.collapsed .expander .chevron {
-	transform: none;
-}
-
-.row-title {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.status-dot {
-	flex: none;
-	width: 8px;
-	height: 8px;
-	border: 2px solid var(--status-color, var(--vscode-descriptionForeground));
-	border-radius: 50%;
-}
-
-.status-pill {
-	display: inline-block;
-	max-width: 100%;
-	padding: 1px 8px;
-	overflow: hidden;
-	color: #fff;
-	background-color: var(--status-color, var(--vscode-descriptionForeground));
-	border-radius: 3px;
-	font-size: 0.8em;
-	text-overflow: ellipsis;
-	text-transform: uppercase;
-	vertical-align: middle;
-}
-
-.due {
-	color: var(--vscode-descriptionForeground);
-}
-
-.due.overdue {
-	color: var(--vscode-errorForeground);
-}
-
-.priority {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.priority .flag {
-	flex: none;
-	width: 10px;
-	height: 11px;
-	background-color: var(--priority-color, var(--vscode-descriptionForeground));
-	clip-path: polygon(0 0, 100% 0, 70% 40%, 100% 80%, 15% 80%, 15% 100%, 0 100%);
-}
 
 .banner {
 	margin: 8px 16px 0;
@@ -479,10 +247,6 @@ body[data-view="list"] .board {
 	gap: 4px;
 }
 
-.cell.prs {
-	flex-wrap: nowrap;
-}
-
 .pr {
 	--pr-color: var(--vscode-charts-green);
 	display: inline-flex;
@@ -526,6 +290,154 @@ body[data-view="list"] .board {
 
 .meta-error {
 	color: var(--vscode-errorForeground);
+}
+
+/* Columns of the AI workflow */
+
+.column.needsYou .column-title {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.column.done .column-title {
+	color: var(--vscode-charts-green);
+}
+
+.card.state-running {
+	border-left: 3px solid var(--vscode-progressBar-background);
+}
+
+.card.state-needsYou {
+	border-left: 3px solid var(--vscode-editorWarning-foreground);
+}
+
+.card.state-done {
+	border-left: 3px solid var(--vscode-charts-green);
+}
+
+.run {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.steps {
+	display: flex;
+	gap: 3px;
+}
+
+/* A segment per stage: gray before it runs, pulsing while it runs, warning when it stopped. */
+.step {
+	flex: 1;
+	height: 4px;
+	background-color: var(--vscode-widget-border, var(--vscode-panel-border));
+	border-radius: 2px;
+}
+
+.step.done {
+	background-color: var(--vscode-charts-green);
+}
+
+.step.skipped {
+	background-color: var(--vscode-descriptionForeground);
+	opacity: 0.5;
+}
+
+.step.running {
+	background-color: var(--vscode-progressBar-background);
+	animation: step-pulse 1.4s ease-in-out infinite;
+}
+
+.step.waiting {
+	background-color: var(--vscode-editorWarning-foreground);
+}
+
+@keyframes step-pulse {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.step.running {
+		animation: none;
+	}
+}
+
+.run-detail {
+	color: var(--vscode-descriptionForeground);
+	font-size: 0.85em;
+}
+
+.activity {
+	overflow: hidden;
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--vscode-editor-font-family);
+	font-size: 0.85em;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.attention {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	overflow: hidden;
+	padding: 4px 6px;
+	background-color: var(--vscode-inputValidation-warningBackground);
+	border: 1px solid var(--vscode-inputValidation-warningBorder);
+	border-radius: 3px;
+	font-size: 0.9em;
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+.attention.failed {
+	background-color: var(--vscode-inputValidation-errorBackground);
+	border-color: var(--vscode-inputValidation-errorBorder);
+}
+
+.card-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 22px;
+}
+
+.card-actions {
+	display: flex;
+	flex: none;
+	gap: 4px;
+}
+
+.card-action {
+	padding: 1px 8px;
+	color: var(--vscode-button-secondaryForeground);
+	background-color: var(--vscode-button-secondaryBackground);
+	border: none;
+	border-radius: 2px;
+	font: inherit;
+	font-size: 0.9em;
+	cursor: pointer;
+}
+
+.card-action:hover {
+	background-color: var(--vscode-button-secondaryHoverBackground);
+}
+
+.card-action.primary {
+	color: var(--vscode-button-foreground);
+	background-color: var(--vscode-button-background);
+}
+
+.card-action.primary:hover {
+	background-color: var(--vscode-button-hoverBackground);
+}
+
+.card-action:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
 }
 
 .filters {

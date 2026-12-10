@@ -26,10 +26,12 @@ import { EditorWindowWorktreeSupportEnabled } from '../agentsModeActions.js';
 import { ChatSessionPosition, getResourceForNewChatSession, openChatSession } from '../../chatSessions/chatSessions.contribution.js';
 import { IChatViewHostService } from '../../chatViewHost.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
-import { IChatSessionsService, SessionType } from '../../../common/chatSessionsService.js';
+import { IChatSessionsService } from '../../../common/chatSessionsService.js';
 import { IAgentHostNewSessionFolderService } from './agentHostNewSessionFolderService.js';
 import { getSessionIsolationProperty } from '../../../../../../platform/agentHost/common/sessionConfigProperties.js';
 import { IAgentHostUntitledProvisionalSessionService } from './agentHostUntitledProvisionalSessionService.js';
+import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
+import { getDefaultAgentHostSessionType } from '../../../common/constants.js';
 
 
 /** How long a new chat in a worktree waits for its session's configuration, as the agent host connects and answers. */
@@ -178,7 +180,8 @@ export class NewChatInWorktreeAction extends Action2 {
 	 * the chat it opens in the Chat view; `undefined` where the host starts it, or where it cannot.
 	 */
 	override async run(accessor: ServicesAccessor): Promise<URI | undefined> {
-		const contribution = accessor.get(IChatSessionsService).getChatSessionContribution(SessionType.AgentHostCopilot);
+		const chatSessionsService = accessor.get(IChatSessionsService);
+		const contribution = chatSessionsService.getChatSessionContribution(getDefaultAgentHostSessionType(accessor.get(IConfigurationService), chatSessionsService));
 		const enablementService = accessor.get(IAgentHostEnablementService);
 		const notificationService = accessor.get(INotificationService);
 		const instantiationService = accessor.get(IInstantiationService);

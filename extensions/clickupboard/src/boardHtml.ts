@@ -4,13 +4,18 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
-import type { ClickUpPriority, ClickUpStatus, ClickUpTask, ClickUpUser } from './clickup';
-import type { PullRequest, PullRequestsByTask } from './github';
-import type { BoardCard, BoardColumn } from './rules';
+import type { ClickUpStatus, ClickUpTask, ClickUpUser } from './clickup';
+import { pullRequestsOf, type PullRequest, type PullRequestsByTask } from './github';
+import type { StageRun, WorkflowRun } from './runs';
+import { isDone, type TaskCard } from './tasks';
 
 /** Commands that the board's buttons can run. */
 export const boardCommands = ['refresh', 'selectList', 'setToken', 'signInToGitHub'] as const;
 export type BoardCommand = typeof boardCommands[number];
+
+/** What the buttons of a card can do with its task's run. `more` offers all of them in a menu. */
+export const runActions = ['run', 'unqueue', 'stop', 'reply', 'resume', 'retry', 'skip', 'log', 'more'] as const;
+export type RunAction = typeof runActions[number];
 
 /** Whether the board could load pull requests from GitHub. */
 export type GitHubStatus =
@@ -20,6 +25,26 @@ export type GitHubStatus =
 	| { readonly kind: 'noRepositories' }
 	| { readonly kind: 'loaded'; readonly repositories: readonly string[] }
 	| { readonly kind: 'error'; readonly message: string };
+
+/** A task on the board: from the ClickUp list, with its run if it has one. */
+export interface BoardItem {
+	/** The task in the list. A run whose task left the list has none. */
+	readonly card?: TaskCard;
+	readonly run?: WorkflowRun;
+	/** What the run's stage last did. */
+	readonly activity?: string;
+}
+
+/**
+ * A column of the board: the tasks without a run (`inbox`), the queued runs, the running runs of a
+ * stage of the workflow, the runs that need a person, and the finished runs.
+ */
+export interface BoardColumn {
+	readonly kind: 'inbox' | 'queue' | 'stage' | 'needsYou' | 'done';
+	readonly id: string;
+	readonly label: string;
+	readonly items: readonly BoardItem[];
+}
 
 /** What the board shows. */
 export type BoardContent =
@@ -33,6 +58,8 @@ export type BoardContent =
 		/** The ClickUp user ID of the API token. */
 		readonly me?: number;
 		readonly error?: string;
+		readonly running: number;
+		readonly maxParallel: number;
 	};
 
 /** A value that a filter of the toolbar offers, with the number of tasks that have it. */
@@ -65,10 +92,6 @@ export function getShellHtml(webview: vscode.Webview, extensionUri: vscode.Uri):
 </head>
 <body>
 	<header class="toolbar">
-		<div class="view-switch" role="group" aria-label="${escapeHtml(vscode.l10n.t('View'))}">
-			<button data-view="board" aria-pressed="true">${escapeHtml(vscode.l10n.t('Board'))}</button>
-			<button data-view="list" aria-pressed="false">${escapeHtml(vscode.l10n.t('List'))}</button>
-		</div>
 		<input id="filter" class="filter" type="search" placeholder="${escapeHtml(vscode.l10n.t('Filter by task, subtask or assignee'))}" aria-label="${escapeHtml(vscode.l10n.t('Filter Tasks'))}">
 		<div id="filters" class="filters"></div>
 		<button id="clear-filters" class="link" hidden>${escapeHtml(vscode.l10n.t('Clear Filters'))}</button>
@@ -81,10 +104,7 @@ export function getShellHtml(webview: vscode.Webview, extensionUri: vscode.Uri):
 </html>`;
 }
 
-/**
- * Returns the markup of the content (a message, or both the board and the list view, of which the
- * page shows one), of the toolbar's status and of the error banner.
- */
+/** Returns the markup of the content, of the toolbar's status and of the error banner. */
 export function renderContent(content: BoardContent): { html: string; meta: string; banner: string; filters: readonly Filter[] } {
 	if (content.kind === 'message') {
 		const button = content.command
@@ -93,16 +113,120 @@ export function renderContent(content: BoardContent): { html: string; meta: stri
 		return { html: `<div class="message"><p>${escapeHtml(content.message)}</p>${button}</div>`, meta: '', banner: '', filters: [] };
 	}
 
-	const updated = escapeHtml(vscode.l10n.t('Updated {0}', content.updated.toLocaleTimeString(vscode.env.language))) + renderGitHubStatus(content.github);
+	const queued = content.columns.find(column => column.kind === 'queue')?.items.length ?? 0;
+	const meta = [
+		escapeHtml(vscode.l10n.t('Running {0} of {1}', content.running, content.maxParallel)),
+		...(queued ? [escapeHtml(vscode.l10n.t('{0} queued', queued))] : []),
+		escapeHtml(vscode.l10n.t('Updated {0}', content.updated.toLocaleTimeString(vscode.env.language))),
+	].join(' · ') + renderGitHubStatus(content.github);
 	const banner = content.error
 		? `${escapeHtml(content.error)} <button class="link" data-command="refresh">${escapeHtml(vscode.l10n.t('Retry'))}</button>`
 		: '';
-	const prs = content.pullRequests;
-	const html = `<div class="board">${content.columns.map(column => renderColumn(column, prs)).join('')}</div><div class="list"><div class="table">${content.columns.map(column => renderGroup(column, prs)).join('')}</div></div>`;
-	return { html, meta: updated, banner, filters: getFilters(content.columns, content.me) };
+	const html = `<div class="board">${content.columns.map(column => renderColumn(column, content.pullRequests)).join('')}</div>`;
+	return { html, meta, banner, filters: getFilters(content.columns, content.me) };
 }
 
-/** The values of a card's task for the filters of the toolbar. */
+function renderColumn(column: BoardColumn, prs: PullRequestsByTask): string {
+	return `<section class="column ${column.kind}" data-column="${escapeHtml(column.id)}" aria-label="${escapeHtml(column.label)}">
+	<h2 class="column-title"><span>${escapeHtml(column.label)}</span><span class="count">${column.items.length}</span></h2>
+	<div class="cards">${column.items.map(item => renderItem(item, prs)).join('')}</div>
+</section>`;
+}
+
+function renderItem(item: BoardItem, prs: PullRequestsByTask): string {
+	const { card, run } = item;
+	const task = card?.task;
+	const taskId = task?.id ?? run?.taskId ?? '';
+	const name = task?.name ?? run?.taskName ?? '';
+	const url = task?.url ?? run?.taskUrl ?? '';
+	const customId = task?.custom_id ?? run?.customId;
+	const state = run?.state ?? 'inbox';
+
+	const pullRequests = card ? pullRequestsOf([card.task, ...card.subtasks], prs) : [];
+	const createdPullRequest = run?.pullRequestUrl && !pullRequests.some(pr => pr.url === run.pullRequestUrl)
+		? `<span class="pr open" ${linkAttributes(run.pullRequestUrl, run.pullRequestUrl)}><span class="pr-icon"></span>${escapeHtml(vscode.l10n.t('Pull Request'))}</span>`
+		: '';
+	const prMarkup = renderPullRequests(pullRequests) + createdPullRequest;
+
+	return `<article class="card task state-${state}" data-task="${escapeHtml(taskId)}" data-search="${escapeHtml(searchText(item, name))}" ${filterAttributes(card)} ${linkAttributes(url, name)}>
+	<div class="card-head">${task ? `<span class="status" ${statusStyle(task.status)}>${escapeHtml(task.status.status)}</span>` : '<span></span>'}${customId ? `<span class="task-id">${escapeHtml(customId)}</span>` : ''}</div>
+	<div class="card-title">${escapeHtml(name)}</div>
+	${run ? renderRun(run, item.activity) : ''}
+	${prMarkup ? `<div class="prs">${prMarkup}</div>` : ''}
+	<div class="card-foot">${task ? renderAssignees(task) : '<span></span>'}<div class="card-actions">${renderActions(run)}</div></div>
+</article>`;
+}
+
+/** Returns the progress of a run: a step per stage, the current stage, and what it does or why it stopped. */
+function renderRun(run: WorkflowRun, activity: string | undefined): string {
+	const current = run.stages[run.stageIndex];
+	const steps = run.stages.map((stage, index) => `<span class="step ${stage.state}" title="${escapeHtml(`${index + 1}. ${stage.label}: ${stageStateLabel(stage)}`)}"></span>`).join('');
+	let detail = '';
+	switch (run.state) {
+		case 'queued':
+			detail = `${escapeHtml(vscode.l10n.t('Queued'))} · <span class="since" data-since="${run.queuedAt}"></span>`;
+			break;
+		case 'running':
+			detail = `${escapeHtml(vscode.l10n.t('{0}/{1} {2}', run.stageIndex + 1, run.stages.length, current?.label ?? ''))} · <span class="since" data-since="${current?.startedAt ?? run.startedAt ?? Date.now()}"></span>`;
+			break;
+		case 'needsYou':
+			detail = escapeHtml(vscode.l10n.t('Stopped in {0}/{1} {2}', run.stageIndex + 1, run.stages.length, current?.label ?? ''));
+			break;
+		case 'done':
+			detail = escapeHtml(vscode.l10n.t('Done in {0}', formatDuration((run.endedAt ?? Date.now()) - (run.startedAt ?? run.queuedAt))));
+			break;
+	}
+	const cost = run.costUsd > 0 ? ` · $${run.costUsd.toFixed(2)}` : '';
+	const activityMarkup = run.state === 'running' && activity ? `<div class="activity" title="${escapeHtml(activity)}">${escapeHtml(activity)}</div>` : '';
+	const attention = run.state === 'needsYou' && run.attention
+		? `<div class="attention ${run.attention.kind}" title="${escapeHtml(run.attention.message)}">${escapeHtml(run.attention.message)}</div>`
+		: '';
+	return `<div class="run">
+	<div class="steps">${steps}</div>
+	<div class="run-detail">${detail}${escapeHtml(cost)}</div>
+	${activityMarkup}${attention}
+</div>`;
+}
+
+function stageStateLabel(stage: StageRun): string {
+	switch (stage.state) {
+		case 'pending': return vscode.l10n.t('Not started');
+		case 'running': return vscode.l10n.t('Running');
+		case 'waiting': return vscode.l10n.t('Stopped');
+		case 'done': return vscode.l10n.t('Done');
+		case 'skipped': return vscode.l10n.t('Skipped');
+	}
+}
+
+/** Returns the buttons of a card for what can be done with its run next; the rest is in the `…` menu. */
+function renderActions(run: WorkflowRun | undefined): string {
+	const button = (action: RunAction, label: string, primary = false) =>
+		`<button class="card-action${primary ? ' primary' : ''}" data-action="${action}">${escapeHtml(label)}</button>`;
+	const more = `<button class="card-action more" data-action="more" title="${escapeHtml(vscode.l10n.t('More Actions…'))}" aria-label="${escapeHtml(vscode.l10n.t('More Actions…'))}">…</button>`;
+	if (!run) {
+		return button('run', vscode.l10n.t('Run'), true);
+	}
+	switch (run.state) {
+		case 'queued':
+			return button('unqueue', vscode.l10n.t('Remove'));
+		case 'running':
+			return button('log', vscode.l10n.t('Log')) + button('stop', vscode.l10n.t('Stop'));
+		case 'needsYou': {
+			const hasSession = !!run.stages[run.stageIndex]?.sessionId;
+			const kind = run.attention?.kind;
+			const primary = !hasSession || kind === 'failed'
+				? button('retry', vscode.l10n.t('Retry'), true)
+				: kind === 'interrupted' || kind === 'stopped'
+					? button('resume', vscode.l10n.t('Resume'), true)
+					: button('reply', vscode.l10n.t('Reply…'), true);
+			return primary + more;
+		}
+		case 'done':
+			return button('log', vscode.l10n.t('Log')) + more;
+	}
+}
+
+/** The values of a task for the filters of the toolbar. */
 interface FilterValues {
 	/** The IDs of the users assigned to the task or its subtasks, or `none`. */
 	readonly assignee: readonly string[];
@@ -113,7 +237,10 @@ interface FilterValues {
 	readonly due: readonly string[];
 }
 
-function getFilterValues(card: BoardCard): FilterValues {
+function getFilterValues(card: TaskCard | undefined): FilterValues {
+	if (!card) {
+		return { assignee: ['none'], status: 'none', priority: 'none', due: ['none'] };
+	}
 	const { task } = card;
 	const assignees = new Set([task, ...card.subtasks].flatMap(item => item.assignees ?? []).map(user => String(user.id)));
 	return {
@@ -149,15 +276,15 @@ function normalizeStatus(status: string): string {
 	return status.trim().toLocaleLowerCase();
 }
 
-/** Returns the attributes of a card's task that the toolbar's filters match. */
-function filterAttributes(card: BoardCard): string {
+/** Returns the attributes of a task that the toolbar's filters match. */
+function filterAttributes(card: TaskCard | undefined): string {
 	const values = getFilterValues(card);
 	return `data-assignee="${escapeHtml(values.assignee.join(' '))}" data-status="${escapeHtml(values.status)}" data-priority="${escapeHtml(values.priority)}" data-due="${escapeHtml(values.due.join(' '))}"`;
 }
 
 /** Returns the filters of the toolbar, with the values that the board's tasks have. */
 function getFilters(columns: readonly BoardColumn[], me: number | undefined): Filter[] {
-	const cards = columns.flatMap(column => column.cards);
+	const cards = columns.flatMap(column => column.items).flatMap(item => item.card ? [item.card] : []);
 	const counts = { assignee: new Map<string, number>(), status: new Map<string, number>(), priority: new Map<string, number>(), due: new Map<string, number>() };
 	const users = new Map<string, ClickUpUser>();
 	const statuses = new Map<string, ClickUpStatus>();
@@ -196,7 +323,7 @@ function getFilters(columns: readonly BoardColumn[], me: number | undefined): Fi
 		{
 			name: 'priority',
 			label: vscode.l10n.t('Priority'),
-			options: ['urgent', 'high', 'normal', 'low', 'none'].flatMap(value => option(counts.priority, value, value === 'none' ? vscode.l10n.t('No Priority') : priorityLabel(value), priorityColor(value, cards))),
+			options: ['urgent', 'high', 'normal', 'low', 'none'].flatMap(value => option(counts.priority, value, value === 'none' ? vscode.l10n.t('No Priority') : priorityLabel(value), cards.find(card => card.task.priority?.priority === value)?.task.priority?.color)),
 		},
 		{
 			name: 'due',
@@ -211,11 +338,6 @@ function getFilters(columns: readonly BoardColumn[], me: number | undefined): Fi
 	];
 }
 
-/** Returns the color that ClickUp gives a priority, from a task that has it. */
-function priorityColor(priority: string, cards: readonly BoardCard[]): string | undefined {
-	return cards.find(card => card.task.priority?.priority === priority)?.task.priority?.color;
-}
-
 function priorityLabel(priority: string): string {
 	const labels: Record<string, string> = {
 		urgent: vscode.l10n.t('Urgent'),
@@ -224,10 +346,6 @@ function priorityLabel(priority: string): string {
 		low: vscode.l10n.t('Low'),
 	};
 	return labels[priority] ?? priority;
-}
-
-function isDone(task: ClickUpTask): boolean {
-	return task.status.type === 'closed' || task.status.type === 'done';
 }
 
 function renderGitHubStatus(github: GitHubStatus): string {
@@ -241,21 +359,9 @@ function renderGitHubStatus(github: GitHubStatus): string {
 		case 'error':
 			return ` · <span class="meta-error" title="${escapeHtml(github.message)}">${escapeHtml(vscode.l10n.t('Could not load pull requests'))}</span>`;
 		case 'loaded':
-			return ` · <span title="${escapeHtml(github.repositories.join('\n'))}">${escapeHtml(vscode.l10n.t('Pull requests from {0}', github.repositories.length === 1 ? github.repositories[0] : vscode.l10n.t('{0} repositories', github.repositories.length)))}</span>`;
 		case 'off':
 			return '';
 	}
-}
-
-/** Returns the pull requests that name the given tasks, without duplicates. */
-function pullRequestsOf(tasks: readonly ClickUpTask[], prs: PullRequestsByTask): PullRequest[] {
-	const result = new Map<string, PullRequest>();
-	for (const task of tasks) {
-		for (const pr of prs.get(task.id.toLowerCase()) ?? []) {
-			result.set(pr.url, pr);
-		}
-	}
-	return [...result.values()];
 }
 
 function renderPullRequests(pullRequests: readonly PullRequest[]): string {
@@ -268,30 +374,13 @@ function renderPullRequests(pullRequests: readonly PullRequest[]): string {
 	return pullRequests.map(pr => `<span class="pr ${pr.state}" ${linkAttributes(pr.url, `${pr.repository}#${pr.number}: ${pr.title} (${states[pr.state]})`)}><span class="pr-icon"></span>#${pr.number}</span>`).join('');
 }
 
-function renderColumn(column: BoardColumn, prs: PullRequestsByTask): string {
-	return `<section class="column" data-phase="${escapeHtml(column.phase)}" aria-label="${escapeHtml(column.phase)}">
-	<h2 class="column-title"><span>${escapeHtml(column.phase)}</span><span class="count">${column.cards.length}</span></h2>
-	<div class="cards">${column.cards.map(card => renderCard(card, prs)).join('')}</div>
-</section>`;
-}
-
-/** Returns the text that the filter matches for a card: its task and subtasks, and their assignees. */
-function searchText(card: BoardCard): string {
-	const { task, subtasks } = card;
-	return [task.name, task.custom_id ?? '', ...subtasks.map(subtask => subtask.name), ...[task, ...subtasks].flatMap(item => item.assignees ?? []).map(userName)]
-		.join('\n')
-		.toLocaleLowerCase();
-}
-
-/** Returns the tooltip of a card's task: its name and the rule match that placed it. */
-function cardTooltip(card: BoardCard): string {
-	const { task } = card;
-	const reason = card.decidedBy
-		? card.decidedBy === task
-			? vscode.l10n.t('Placed by the task status: {0}', task.status.status)
-			: vscode.l10n.t('Placed by subtask "{0}": {1}', card.decidedBy.name, card.decidedBy.status.status)
-		: vscode.l10n.t('No rule matched');
-	return `${task.name}\n${reason}`;
+/** Returns the text that the filter matches for a task: its name, subtasks and assignees. */
+function searchText(item: BoardItem, name: string): string {
+	const card = item.card;
+	const parts = card
+		? [name, card.task.custom_id ?? '', ...card.subtasks.map(subtask => subtask.name), ...[card.task, ...card.subtasks].flatMap(task => task.assignees ?? []).map(userName)]
+		: [name, item.run?.customId ?? ''];
+	return parts.join('\n').toLocaleLowerCase();
 }
 
 /** Returns the attributes that make an element open a URL (of a task or pull request) when clicked. */
@@ -299,103 +388,16 @@ function linkAttributes(url: string, tooltip: string): string {
 	return `tabindex="0" role="link" data-url="${escapeHtml(url)}" title="${escapeHtml(tooltip)}"`;
 }
 
-function renderCard(card: BoardCard, prs: PullRequestsByTask): string {
-	const { task } = card;
-	const pullRequests = pullRequestsOf([task, ...card.subtasks], prs);
-	return `<article class="card task" data-search="${escapeHtml(searchText(card))}" ${filterAttributes(card)} ${linkAttributes(task.url, cardTooltip(card))}>
-	<div class="card-head"><span class="status" ${statusStyle(task.status)}>${escapeHtml(task.status.status)}</span>${task.custom_id ? `<span class="task-id">${escapeHtml(task.custom_id)}</span>` : ''}</div>
-	<div class="card-title">${escapeHtml(task.name)}</div>
-	${pullRequests.length ? `<div class="prs">${renderPullRequests(pullRequests)}</div>` : ''}
-	${renderAssignees(task)}
-</article>`;
-}
-
-/** Returns a group of the list view: the tasks of a phase, as rows. */
-function renderGroup(column: BoardColumn, prs: PullRequestsByTask): string {
-	const header = `<div class="row header" aria-hidden="true"><span>${escapeHtml(vscode.l10n.t('Name'))}</span><span>${escapeHtml(vscode.l10n.t('Assignee'))}</span><span>${escapeHtml(vscode.l10n.t('Due Date'))}</span><span>${escapeHtml(vscode.l10n.t('Priority'))}</span><span>${escapeHtml(vscode.l10n.t('Status'))}</span><span>${escapeHtml(vscode.l10n.t('Pull Requests'))}</span></div>`;
-	return `<section class="group" data-phase="${escapeHtml(column.phase)}">
-	<button class="group-title" data-toggle aria-expanded="true"><span class="chevron"></span><span class="phase">${escapeHtml(column.phase)}</span><span class="count">${column.cards.length}</span></button>
-	<div class="rows">${header}${column.cards.map(card => renderTaskRows(card, prs)).join('')}</div>
-</section>`;
-}
-
-/**
- * Returns the rows of a card's task in the list view: the task, then its subtasks indented below
- * it, nested ones deeper, in ClickUp order. The task's expander shows and hides the subtasks.
- */
-function renderTaskRows(card: BoardCard, prs: PullRequestsByTask): string {
-	const { task, subtasks } = card;
-	const childrenById = new Map<string, ClickUpTask[]>();
-	const ids = new Set([task.id, ...subtasks.map(subtask => subtask.id)]);
-	for (const subtask of subtasks) {
-		// A subtask whose parent isn't loaded hangs directly below the task.
-		const parent = subtask.parent && ids.has(subtask.parent) ? subtask.parent : task.id;
-		const children = childrenById.get(parent) ?? [];
-		children.push(subtask);
-		childrenById.set(parent, children);
-	}
-	const subtaskRows: string[] = [];
-	const visit = (parent: ClickUpTask, depth: number, seen: Set<string>) => {
-		for (const child of childrenById.get(parent.id) ?? []) {
-			if (!seen.has(child.id)) {
-				seen.add(child.id);
-				subtaskRows.push(renderRow(child, depth, `${child.name}: ${child.status.status}`, '<span class="expander"></span>', prs));
-				visit(child, depth + 1, seen);
-			}
-		}
-	};
-	visit(task, 1, new Set([task.id]));
-
-	const expander = subtasks.length
-		? `<button class="expander" data-expand aria-expanded="true" title="${escapeHtml(vscode.l10n.t('Show or Hide Subtasks'))}"><span class="chevron"></span>${subtasks.length}</button>`
-		: '<span class="expander"></span>';
-	return `<div class="task-rows task" data-task="${escapeHtml(task.id)}" data-search="${escapeHtml(searchText(card))}" ${filterAttributes(card)}>${renderRow(task, 0, cardTooltip(card), expander, prs)}${subtaskRows.length ? `<div class="subtasks">${subtaskRows.join('')}</div>` : ''}</div>`;
-}
-
-function renderRow(task: ClickUpTask, depth: number, tooltip: string, expander: string, prs: PullRequestsByTask): string {
-	return `<div class="row${depth ? ' subtask' : ''}" ${linkAttributes(task.url, tooltip)}>
-	<span class="cell name" style="--depth:${depth}">${expander}<span class="status-dot" ${statusStyle(task.status)}></span><span class="row-title">${escapeHtml(task.name)}</span>${task.custom_id ? `<span class="task-id">${escapeHtml(task.custom_id)}</span>` : ''}</span>
-	<span class="cell">${renderAssignees(task)}</span>
-	${renderDueDate(task)}
-	${renderPriority(task.priority)}
-	<span class="cell"><span class="status-pill" ${statusStyle(task.status)}>${escapeHtml(task.status.status)}</span></span>
-	<span class="cell prs">${renderPullRequests(pullRequestsOf([task], prs))}</span>
-</div>`;
-}
-
-function renderDueDate(task: ClickUpTask): string {
-	const time = Number(task.due_date);
-	if (!task.due_date || !time) {
-		return '<span class="cell due"></span>';
-	}
-	const date = new Date(time);
-	const sameYear = date.getFullYear() === new Date().getFullYear();
-	const label = date.toLocaleDateString(vscode.env.language, sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
-	const overdue = !isDone(task) && time < Date.now();
-	return `<span class="cell due${overdue ? ' overdue' : ''}" title="${escapeHtml(date.toLocaleString(vscode.env.language))}">${escapeHtml(label)}</span>`;
-}
-
-function renderPriority(priority: ClickUpPriority | null | undefined): string {
-	if (!priority?.priority) {
-		return '<span class="cell priority"></span>';
-	}
-	const color = safeColor(priority.color);
-	return `<span class="cell priority"${color ? ` style="--priority-color:${color}"` : ''}><span class="flag"></span>${escapeHtml(priorityLabel(priority.priority))}</span>`;
-}
-
 function renderAssignees(task: ClickUpTask): string {
 	const assignees = task.assignees ?? [];
-	if (!assignees.length) {
-		return '';
-	}
-	return `<div class="assignees">${assignees.map(user => renderAvatar(user, 'avatar')).join('')}</div>`;
+	return `<div class="assignees">${assignees.map(user => renderAvatar(user)).join('')}</div>`;
 }
 
 /** Returns a user's avatar: the profile picture, over the initials that show if it has none or fails to load. */
-function renderAvatar(user: ClickUpUser, className: string): string {
+function renderAvatar(user: ClickUpUser): string {
 	const color = safeColor(user.color);
 	const picture = safeImageUrl(user.profilePicture);
-	return `<span class="${className}" title="${escapeHtml(userName(user))}"${color ? ` style="background-color:${color}"` : ''}>${escapeHtml(initials(user))}${picture ? `<img src="${escapeHtml(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
+	return `<span class="avatar" title="${escapeHtml(userName(user))}"${color ? ` style="background-color:${color}"` : ''}>${escapeHtml(initials(user))}${picture ? `<img src="${escapeHtml(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
 }
 
 /** Returns `url` if it is an https URL, the only images that the board's content security policy loads. */
@@ -433,6 +435,11 @@ function safeColor(color: string | null | undefined): string | undefined {
 	return color && /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined;
 }
 
+function formatDuration(milliseconds: number): string {
+	const minutes = Math.max(0, Math.round(milliseconds / 60_000));
+	return minutes < 60 ? vscode.l10n.t('{0}m', minutes) : vscode.l10n.t('{0}h {1}m', Math.floor(minutes / 60), minutes % 60);
+}
+
 function escapeHtml(value: string): string {
 	return value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 }
@@ -450,10 +457,9 @@ const content = document.getElementById('content');
 const meta = document.getElementById('meta');
 const filter = document.getElementById('filter');
 const banner = document.getElementById('banner');
-const viewButtons = document.querySelectorAll('.view-switch [data-view]');
 const filtersElement = document.getElementById('filters');
 const clearButton = document.getElementById('clear-filters');
-const state = Object.assign({ filter: '', view: 'board', collapsed: [], collapsedTasks: [], filters: {} }, vscode.getState());
+const state = Object.assign({ filter: '', filters: {} }, vscode.getState());
 filter.value = state.filter;
 let filterDefinitions = [];
 let openFilter;
@@ -518,15 +524,6 @@ function saveState() {
 	vscode.setState(state);
 }
 
-function showView(view) {
-	state.view = view === 'list' ? 'list' : 'board';
-	document.body.dataset.view = state.view;
-	for (const button of viewButtons) {
-		button.setAttribute('aria-pressed', String(button.dataset.view === state.view));
-	}
-	saveState();
-}
-
 function applyFilter() {
 	const query = filter.value.trim().toLocaleLowerCase();
 	const active = Object.entries(state.filters).filter(([, values]) => values.length > 0);
@@ -537,48 +534,18 @@ function applyFilter() {
 	for (const column of content.querySelectorAll('.column')) {
 		column.querySelector('.count').textContent = String(column.querySelectorAll('.task:not([hidden])').length);
 	}
-	// Like ClickUp, the list view leaves out the groups without tasks.
-	for (const group of content.querySelectorAll('.group')) {
-		const count = group.querySelectorAll('.task:not([hidden])').length;
-		group.querySelector('.count').textContent = String(count);
-		group.hidden = count === 0;
-	}
 	state.filter = filter.value;
 	updateFilterButtons();
 	saveState();
 }
 
-function applyCollapsed() {
-	for (const group of content.querySelectorAll('.group')) {
-		const collapsed = state.collapsed.includes(group.dataset.phase);
-		group.classList.toggle('collapsed', collapsed);
-		group.querySelector('[data-toggle]').setAttribute('aria-expanded', String(!collapsed));
+/** Shows how long ago each \`data-since\` time was. */
+function updateTimes() {
+	const now = Date.now();
+	for (const element of content.querySelectorAll('[data-since]')) {
+		const minutes = Math.max(0, Math.floor((now - Number(element.dataset.since)) / 60000));
+		element.textContent = minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
 	}
-}
-
-function applyCollapsedTasks() {
-	for (const rows of content.querySelectorAll('.task-rows')) {
-		const collapsed = state.collapsedTasks.includes(rows.dataset.task);
-		rows.classList.toggle('collapsed', collapsed);
-		const expander = rows.querySelector('[data-expand]');
-		if (expander) {
-			expander.setAttribute('aria-expanded', String(!collapsed));
-		}
-	}
-}
-
-function toggleTask(rows) {
-	const id = rows.dataset.task;
-	state.collapsedTasks = state.collapsedTasks.includes(id) ? state.collapsedTasks.filter(item => item !== id) : [...state.collapsedTasks, id];
-	applyCollapsedTasks();
-	saveState();
-}
-
-function toggleGroup(group) {
-	const phase = group.dataset.phase;
-	state.collapsed = state.collapsed.includes(phase) ? state.collapsed.filter(item => item !== phase) : [...state.collapsed, phase];
-	applyCollapsed();
-	saveState();
 }
 
 window.addEventListener('message', event => {
@@ -587,10 +554,8 @@ window.addEventListener('message', event => {
 		return;
 	}
 	const board = content.querySelector('.board');
-	const list = content.querySelector('.list');
 	const scrollLeft = board ? board.scrollLeft : 0;
-	const listScrollTop = list ? list.scrollTop : 0;
-	const scrollTops = new Map(Array.from(content.querySelectorAll('.column'), column => [column.dataset.phase, column.querySelector('.cards').scrollTop]));
+	const scrollTops = new Map(Array.from(content.querySelectorAll('.column'), column => [column.dataset.column, column.querySelector('.cards').scrollTop]));
 	content.innerHTML = message.html;
 	meta.innerHTML = message.meta;
 	banner.innerHTML = message.banner;
@@ -599,19 +564,14 @@ window.addEventListener('message', event => {
 		filterDefinitions = message.filters;
 		renderFilters();
 	}
-	applyCollapsed();
-	applyCollapsedTasks();
 	applyFilter();
+	updateTimes();
 	const newBoard = content.querySelector('.board');
-	const newList = content.querySelector('.list');
 	if (newBoard) {
 		newBoard.scrollLeft = scrollLeft;
 	}
-	if (newList) {
-		newList.scrollTop = listScrollTop;
-	}
 	for (const column of content.querySelectorAll('.column')) {
-		column.querySelector('.cards').scrollTop = scrollTops.get(column.dataset.phase) || 0;
+		column.querySelector('.cards').scrollTop = scrollTops.get(column.dataset.column) || 0;
 	}
 });
 
@@ -649,9 +609,6 @@ clearButton.addEventListener('click', () => {
 	renderFilters();
 	applyFilter();
 });
-for (const button of viewButtons) {
-	button.addEventListener('click', () => showView(button.dataset.view));
-}
 
 function activate(target) {
 	const command = target.closest('[data-command]');
@@ -659,14 +616,9 @@ function activate(target) {
 		vscode.postMessage({ type: 'command', command: command.dataset.command });
 		return;
 	}
-	const expand = target.closest('[data-expand]');
-	if (expand) {
-		toggleTask(expand.closest('.task-rows'));
-		return;
-	}
-	const toggle = target.closest('[data-toggle]');
-	if (toggle) {
-		toggleGroup(toggle.closest('.group'));
+	const action = target.closest('[data-action]');
+	if (action) {
+		vscode.postMessage({ type: 'action', action: action.dataset.action, taskId: action.closest('[data-task]').dataset.task });
 		return;
 	}
 	const link = target.closest('[data-url]');
@@ -691,6 +643,6 @@ content.addEventListener('keydown', event => {
 	}
 });
 
-showView(state.view);
+setInterval(updateTimes, 30000);
 vscode.postMessage({ type: 'ready' });
 `;

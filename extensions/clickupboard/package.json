@@ -44,6 +44,11 @@
         "category": "%command.category%"
       },
       {
+        "command": "clickupboard.chooseRepository",
+        "title": "%command.chooseRepository%",
+        "category": "%command.category%"
+      },
+      {
         "command": "clickupboard.setToken",
         "title": "%command.setToken%",
         "category": "%command.category%"
@@ -63,6 +68,11 @@
         },
         {
           "command": "clickupboard.selectList",
+          "when": "activeWebviewPanelId == 'clickupboard.board'",
+          "group": "1_clickupboard"
+        },
+        {
+          "command": "clickupboard.chooseRepository",
           "when": "activeWebviewPanelId == 'clickupboard.board'",
           "group": "1_clickupboard"
         }
@@ -85,7 +95,7 @@
           },
           "clickupboard.includeClosed": {
             "type": "boolean",
-            "default": true,
+            "default": false,
             "markdownDescription": "%configuration.includeClosed%"
           },
           "clickupboard.github.enabled": {
@@ -106,120 +116,143 @@
             "default": "",
             "markdownDescription": "%configuration.github.ghPath%"
           },
-          "clickupboard.phases": {
+          "clickupboard.workflow.stages": {
             "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "default": [
-              "Not Started",
-              "In Development",
-              "On Dev",
-              "BrSE UAT",
-              "PM UAT",
-              "Done"
-            ],
-            "markdownDescription": "%configuration.phases%"
-          },
-          "clickupboard.defaultPhase": {
-            "type": "string",
-            "default": "Not Started",
-            "markdownDescription": "%configuration.defaultPhase%"
-          },
-          "clickupboard.rules": {
-            "type": "array",
-            "markdownDescription": "%configuration.rules%",
+            "markdownDescription": "%configuration.workflow.stages%",
             "items": {
               "type": "object",
               "required": [
-                "phase"
+                "label",
+                "prompt"
               ],
               "additionalProperties": false,
               "properties": {
-                "subtask": {
+                "id": {
                   "type": "string",
-                  "markdownDescription": "%configuration.rules.subtask%"
+                  "markdownDescription": "%configuration.workflow.stages.id%"
                 },
-                "status": {
-                  "type": [
-                    "string",
-                    "array"
-                  ],
-                  "items": {
-                    "type": "string"
-                  },
-                  "markdownDescription": "%configuration.rules.status%"
-                },
-                "phase": {
+                "label": {
                   "type": "string",
-                  "markdownDescription": "%configuration.rules.phase%"
+                  "markdownDescription": "%configuration.workflow.stages.label%"
+                },
+                "prompt": {
+                  "type": "string",
+                  "editPresentation": "multilineText",
+                  "markdownDescription": "%configuration.workflow.stages.prompt%"
                 }
               }
             },
             "default": [
               {
-                "subtask": "implement",
-                "status": "in progress",
-                "phase": "In Development"
+                "id": "plan",
+                "label": "Plan",
+                "prompt": "Read the task, its comments and the code that it concerns. Do not change any files. Write the plan: what to change and where, the requirements that are unclear with the reading of each that you choose, and what to test."
               },
               {
-                "subtask": "implement",
-                "status": [
-                  "review",
-                  "approved",
-                  "complete",
-                  "done",
-                  "closed"
-                ],
-                "phase": "On Dev"
+                "id": "implement",
+                "label": "Implement",
+                "prompt": "Implement the plan from the Plan stage, following the conventions of the repository. Run the relevant checks (build, type check, lint and the existing tests) and fix what fails. Commit, with a message that names `CU-${taskId}`."
               },
               {
-                "subtask": "/^brse\\s*uat$/i",
-                "status": [
-                  "in progress",
-                  "review",
-                  "pending"
-                ],
-                "phase": "BrSE UAT"
+                "id": "review",
+                "label": "Review",
+                "prompt": "Review the changes of the branch (`git diff ${baseRef}...HEAD`) against the task's requirements, as a strict reviewer who did not write them: bugs, missing or misunderstood requirements, and risky changes. Fix what you find, commit, and review again. Stop after 2 rounds of fixes, and report what is left."
               },
               {
-                "subtask": "/^brse\\s*uat$/i",
-                "status": [
-                  "approved",
-                  "complete",
-                  "done",
-                  "closed"
-                ],
-                "phase": "PM UAT"
+                "id": "test",
+                "label": "Test",
+                "prompt": "Add or update automated tests that cover the task's requirements and edge cases, following the test conventions of the repository, and run them. Fix the bugs that they find, and commit. List the manual UAT test cases (preconditions, steps, expected results) for what automated tests cannot cover."
               },
               {
-                "subtask": "/^pm\\s*uat$/i",
-                "status": [
-                  "in progress",
-                  "review",
-                  "pending"
-                ],
-                "phase": "PM UAT"
-              },
-              {
-                "subtask": "/^pm\\s*uat$/i",
-                "status": [
-                  "approved",
-                  "complete",
-                  "done",
-                  "closed"
-                ],
-                "phase": "Done"
-              },
-              {
-                "status": [
-                  "complete",
-                  "done",
-                  "closed"
-                ],
-                "phase": "Done"
+                "id": "pullRequest",
+                "label": "Pull Request",
+                "prompt": "Push the branch and open a pull request against `${baseBranch}` with `gh pr create`. Its title ends with `(#CU-${taskId})`, and its description links ${taskUrl} and sums up the plan, the assumptions, the review, the test results and the UAT test cases. Write the URL of the pull request in your report."
               }
             ]
+          },
+          "clickupboard.workflow.maxParallel": {
+            "type": "number",
+            "default": 2,
+            "minimum": 1,
+            "markdownDescription": "%configuration.workflow.maxParallel%"
+          },
+          "clickupboard.workflow.folder": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.workflow.folder%"
+          },
+          "clickupboard.workflow.worktreesFolder": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.workflow.worktreesFolder%"
+          },
+          "clickupboard.workflow.baseBranch": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.workflow.baseBranch%"
+          },
+          "clickupboard.workflow.claudePath": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.workflow.claudePath%"
+          },
+          "clickupboard.workflow.model": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "%configuration.workflow.model%"
+          },
+          "clickupboard.workflow.permissionMode": {
+            "type": "string",
+            "enum": [
+              "acceptEdits",
+              "bypassPermissions",
+              "default"
+            ],
+            "enumDescriptions": [
+              "%configuration.workflow.permissionMode.acceptEdits%",
+              "%configuration.workflow.permissionMode.bypassPermissions%",
+              "%configuration.workflow.permissionMode.default%"
+            ],
+            "default": "acceptEdits",
+            "markdownDescription": "%configuration.workflow.permissionMode%"
+          },
+          "clickupboard.workflow.allowedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "Bash(git:*)",
+              "Bash(gh:*)",
+              "Bash(pnpm:*)",
+              "Bash(npm:*)",
+              "Bash(npx:*)",
+              "Bash(yarn:*)",
+              "Bash(bun:*)",
+              "Bash(node:*)",
+              "Bash(ls:*)",
+              "Bash(cat:*)",
+              "Bash(head:*)",
+              "Bash(tail:*)",
+              "Bash(wc:*)",
+              "Bash(find:*)",
+              "Bash(grep:*)",
+              "Bash(rg:*)",
+              "Bash(mkdir:*)",
+              "Bash(cp:*)",
+              "Bash(mv:*)",
+              "WebFetch",
+              "WebSearch",
+              "Task",
+              "TodoWrite"
+            ],
+            "markdownDescription": "%configuration.workflow.allowedTools%"
+          },
+          "clickupboard.workflow.maxBudgetUsd": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "markdownDescription": "%configuration.workflow.maxBudgetUsd%"
           }
         }
       }

@@ -4,19 +4,24 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
-import { ClickUpError, fetchList, fetchListTasks, fetchUser, parseListId, type ClickUpList, type ClickUpTask } from './clickup';
-import { boardCommands, getShellHtml, renderContent, type BoardCommand, type BoardContent, type GitHubStatus } from './boardHtml';
-import { fetchPullRequestsByTask, getWorkspaceRepositories, GhError, parseGitHubRepository, type PullRequestsByTask } from './github';
-import { buildBoard, type BoardConfig, type PhaseRule } from './rules';
+import { apiTokenSecretKey, ClickUpError, fetchList, fetchListTasks, fetchUser, parseListId, type ClickUpList, type ClickUpTask } from './clickup';
+import { boardCommands, getShellHtml, renderContent, runActions, type BoardColumn, type BoardCommand, type BoardContent, type BoardItem, type GitHubStatus, type RunAction } from './boardHtml';
+import { chooseRepository, resolveRepository } from './folders';
+import { fetchPullRequestsByTask, getWorkspaceRepositories, GhError, parseGitHubRepository, pullRequestsOf, type PullRequestsByTask } from './github';
+import { readMaxParallel, readStages, type WorkflowOrchestrator } from './orchestrator';
+import type { RunStore, WorkflowRun } from './runs';
+import { quoteShellArgument } from './shell';
+import { groupTasks, isDone, type TaskCard } from './tasks';
 
-const tokenSecretKey = 'clickupboard.apiToken';
-
+/** How long the board waits after a run changes before it renders, so that bursts of changes render once. */
+const renderDelay = 250;
 
 /** Messages that the board's webview posts. */
 type WebviewMessage =
 	| { readonly type: 'ready' }
 	| { readonly type: 'open'; readonly url: string }
-	| { readonly type: 'command'; readonly command: string };
+	| { readonly type: 'command'; readonly command: string }
+	| { readonly type: 'action'; readonly action: string; readonly taskId: string };
 
 /** The tasks of a list, as last loaded from ClickUp. */
 interface LoadedList {
@@ -28,9 +33,14 @@ interface LoadedList {
 	readonly github: GitHubStatus;
 }
 
+interface MenuItem extends vscode.QuickPickItem {
+	readonly run: () => unknown;
+}
+
 /**
  * Owns the board's webview panel (at most one): loads the configured list from ClickUp while the
- * panel is open, reloads it on an interval while the panel is visible, and renders it.
+ * panel is open, and shows its tasks with the workflow runs of the orchestrator, in a column for
+ * the tasks without a run, the queue, each stage, the runs that need a person, and the done ones.
  */
 export class BoardController implements vscode.Disposable {
 
@@ -40,24 +50,34 @@ export class BoardController implements vscode.Disposable {
 	private panel: vscode.WebviewPanel | undefined;
 	private panelDisposables: vscode.Disposable[] = [];
 	private timer: ReturnType<typeof setInterval> | undefined;
+	private renderTimer: ReturnType<typeof setTimeout> | undefined;
 	private refreshCancellation: vscode.CancellationTokenSource | undefined;
 	private loaded: LoadedList | undefined;
 	private content: BoardContent | undefined;
+	/** The tasks of the board as last rendered, by task ID. */
+	private cards = new Map<string, TaskCard>();
 	/** The ClickUp user of the API token, for the "Me" assignee filter. */
 	private me: { readonly apiToken: string; readonly id: number | undefined } | undefined;
 
-	constructor(private readonly context: vscode.ExtensionContext) {
+	constructor(
+		private readonly context: vscode.ExtensionContext,
+		private readonly store: RunStore,
+		private readonly orchestrator: WorkflowOrchestrator,
+	) {
 		this.disposables.push(
 			vscode.window.registerWebviewPanelSerializer(BoardController.viewType, {
 				deserializeWebviewPanel: async panel => this.attach(panel),
 			}),
 			vscode.workspace.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration('clickupboard.workflow.maxParallel')) {
+					this.orchestrator.schedule();
+				}
 				if (!this.panel) {
 					return;
 				}
 				if (event.affectsConfiguration('clickupboard.list') || event.affectsConfiguration('clickupboard.includeClosed') || event.affectsConfiguration('clickupboard.github')) {
 					this.refresh();
-				} else if (event.affectsConfiguration('clickupboard.phases') || event.affectsConfiguration('clickupboard.defaultPhase') || event.affectsConfiguration('clickupboard.rules')) {
+				} else if (event.affectsConfiguration('clickupboard.workflow')) {
 					this.renderLoaded();
 				}
 				if (event.affectsConfiguration('clickupboard.refreshInterval')) {
@@ -65,10 +85,11 @@ export class BoardController implements vscode.Disposable {
 				}
 			}),
 			context.secrets.onDidChange(event => {
-				if (event.key === tokenSecretKey && this.panel) {
+				if (event.key === apiTokenSecretKey && this.panel) {
 					this.refresh();
 				}
 			}),
+			store.onDidChange(() => this.scheduleRender()),
 		);
 	}
 
@@ -80,6 +101,7 @@ export class BoardController implements vscode.Disposable {
 		}
 		const panel = vscode.window.createWebviewPanel(BoardController.viewType, vscode.l10n.t('ClickUpboard'), vscode.ViewColumn.Active, {
 			enableScripts: true,
+			retainContextWhenHidden: true,
 			localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
 		});
 		this.attach(panel);
@@ -95,13 +117,13 @@ export class BoardController implements vscode.Disposable {
 			validateInput: input => input.trim() ? undefined : vscode.l10n.t('Enter a token.'),
 		});
 		if (value?.trim()) {
-			await this.context.secrets.store(tokenSecretKey, value.trim());
+			await this.context.secrets.store(apiTokenSecretKey, value.trim());
 		}
 	}
 
 	/** Removes the stored ClickUp API token. */
 	async removeToken(): Promise<void> {
-		await this.context.secrets.delete(tokenSecretKey);
+		await this.context.secrets.delete(apiTokenSecretKey);
 	}
 
 	/** Prompts for the list that the board shows and saves it in the settings. */
@@ -123,6 +145,14 @@ export class BoardController implements vscode.Disposable {
 		this.show();
 	}
 
+	/** Asks for the git repository that the runs of the list's tasks work on. */
+	async chooseRepository(): Promise<void> {
+		const listId = parseListId(vscode.workspace.getConfiguration('clickupboard').get<string>('list', ''));
+		if (listId) {
+			await chooseRepository(this.context.workspaceState, listId);
+		}
+	}
+
 	/** Reloads the board, opening it if it is closed. */
 	reload(): void {
 		if (this.panel) {
@@ -141,7 +171,7 @@ export class BoardController implements vscode.Disposable {
 		this.refreshCancellation?.dispose();
 		const cancellation = this.refreshCancellation = new vscode.CancellationTokenSource();
 
-		const apiToken = await this.context.secrets.get(tokenSecretKey);
+		const apiToken = await this.context.secrets.get(apiTokenSecretKey);
 		if (cancellation.token.isCancellationRequested) {
 			return;
 		}
@@ -153,7 +183,7 @@ export class BoardController implements vscode.Disposable {
 		const listId = parseListId(vscode.workspace.getConfiguration('clickupboard').get<string>('list', ''));
 		if (!listId) {
 			this.loaded = undefined;
-			this.setContent({ kind: 'message', message: vscode.l10n.t('Choose the ClickUp list that the board shows.'), command: { id: 'selectList', label: vscode.l10n.t('Select List') } });
+			this.setContent({ kind: 'message', message: vscode.l10n.t('Choose the ClickUp list whose tasks the AI works on.'), command: { id: 'selectList', label: vscode.l10n.t('Select List') } });
 			return;
 		}
 
@@ -161,7 +191,7 @@ export class BoardController implements vscode.Disposable {
 			this.loaded = undefined;
 			this.setContent({ kind: 'message', message: vscode.l10n.t('Loading the list from ClickUp…') });
 		}
-		const includeClosed = vscode.workspace.getConfiguration('clickupboard').get<boolean>('includeClosed', true);
+		const includeClosed = vscode.workspace.getConfiguration('clickupboard').get<boolean>('includeClosed', false);
 		try {
 			const [list, tasks, { pullRequests, github }] = await Promise.all([
 				fetchList(apiToken, listId, cancellation.token),
@@ -262,12 +292,64 @@ export class BoardController implements vscode.Disposable {
 		}
 	}
 
+	private scheduleRender(): void {
+		if (this.renderTimer || !this.panel) {
+			return;
+		}
+		this.renderTimer = setTimeout(() => {
+			this.renderTimer = undefined;
+			this.renderLoaded();
+		}, renderDelay);
+	}
+
 	private renderLoaded(): void {
 		if (!this.loaded || !this.panel) {
 			return;
 		}
 		this.panel.title = this.loaded.list.name;
-		this.setContent({ kind: 'board', columns: buildBoard(this.loaded.tasks, readBoardConfig()), updated: this.loaded.updated, pullRequests: this.loaded.pullRequests, github: this.loaded.github, me: this.me?.id });
+		const cards = groupTasks(this.loaded.tasks);
+		this.cards = new Map(cards.map(card => [card.task.id, card]));
+		this.setContent({
+			kind: 'board',
+			columns: this.buildColumns(cards, this.loaded.listId),
+			updated: this.loaded.updated,
+			pullRequests: this.loaded.pullRequests,
+			github: this.loaded.github,
+			me: this.me?.id,
+			running: this.orchestrator.runningCount,
+			maxParallel: readMaxParallel(),
+		});
+	}
+
+	/** Returns the columns of the board: Inbox, Queue, a column per stage, Needs You and Done. */
+	private buildColumns(cards: readonly TaskCard[], listId: string): BoardColumn[] {
+		const includeClosed = vscode.workspace.getConfiguration('clickupboard').get<boolean>('includeClosed', false);
+		const runs = this.store.all().filter(run => run.listId === listId);
+		const runIds = new Set(runs.map(run => run.taskId));
+		const item = (run: WorkflowRun): BoardItem => ({ run, card: this.cards.get(run.taskId), activity: this.store.getActivity(run.taskId) });
+
+		const stageColumns = new Map<string, { label: string; items: BoardItem[] }>(readStages().map(stage => [stage.id, { label: stage.label, items: [] }]));
+		for (const run of runs.filter(candidate => candidate.state === 'running').sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))) {
+			const stage = run.stages[run.stageIndex];
+			if (!stage) {
+				continue;
+			}
+			let column = stageColumns.get(stage.id);
+			if (!column) {
+				// A stage that was removed from the settings after the run was queued
+				column = { label: stage.label, items: [] };
+				stageColumns.set(stage.id, column);
+			}
+			column.items.push(item(run));
+		}
+
+		return [
+			{ kind: 'inbox', id: 'inbox', label: vscode.l10n.t('Inbox'), items: cards.filter(card => !runIds.has(card.task.id) && (includeClosed || !isDone(card.task))).map(card => ({ card })) },
+			{ kind: 'queue', id: 'queue', label: vscode.l10n.t('Queue'), items: runs.filter(run => run.state === 'queued').sort((a, b) => a.queuedAt - b.queuedAt).map(item) },
+			...[...stageColumns].map(([id, column]): BoardColumn => ({ kind: 'stage', id: `stage:${id}`, label: column.label, items: column.items })),
+			{ kind: 'needsYou', id: 'needsYou', label: vscode.l10n.t('Needs You'), items: runs.filter(run => run.state === 'needsYou').map(item) },
+			{ kind: 'done', id: 'done', label: vscode.l10n.t('Done'), items: runs.filter(run => run.state === 'done').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)).map(item) },
+		];
 	}
 
 	private setContent(content: BoardContent): void {
@@ -284,7 +366,7 @@ export class BoardController implements vscode.Disposable {
 	private attach(panel: vscode.WebviewPanel): void {
 		this.detach();
 		this.panel = panel;
-		panel.iconPath = new vscode.ThemeIcon('project');
+		panel.iconPath = new vscode.ThemeIcon('sparkle');
 		panel.webview.options = {
 			enableScripts: true,
 			localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
@@ -316,6 +398,7 @@ export class BoardController implements vscode.Disposable {
 		this.panelDisposables = [];
 		this.panel = undefined;
 		this.content = undefined;
+		this.cards = new Map();
 		this.updateTimer();
 	}
 
@@ -336,6 +419,11 @@ export class BoardController implements vscode.Disposable {
 					this.runBoardCommand(message.command as BoardCommand);
 				}
 				break;
+			case 'action':
+				if ((runActions as readonly string[]).includes(message.action) && typeof message.taskId === 'string') {
+					this.runAction(message.action as RunAction, message.taskId);
+				}
+				break;
 		}
 	}
 
@@ -345,6 +433,120 @@ export class BoardController implements vscode.Disposable {
 			case 'selectList': this.selectList(); break;
 			case 'setToken': this.setToken(); break;
 			case 'signInToGitHub': this.signInToGitHub(); break;
+		}
+	}
+
+	private async runAction(action: RunAction, taskId: string): Promise<void> {
+		switch (action) {
+			case 'run': await this.enqueue(taskId); break;
+			case 'unqueue': this.orchestrator.unqueue(taskId); break;
+			case 'stop': this.orchestrator.stop(taskId); break;
+			case 'reply': await this.reply(taskId); break;
+			case 'resume': this.orchestrator.resume(taskId); break;
+			case 'retry': this.orchestrator.retry(taskId); break;
+			case 'skip': this.orchestrator.advance(taskId, 'skipped'); break;
+			case 'log': await this.orchestrator.openLog(taskId); break;
+			case 'more': await this.showMore(taskId); break;
+		}
+	}
+
+	/** Queues the run of a task of the Inbox, in the repository of the task. */
+	private async enqueue(taskId: string): Promise<void> {
+		const card = this.cards.get(taskId);
+		const loaded = this.loaded;
+		const apiToken = await this.context.secrets.get(apiTokenSecretKey);
+		if (!card || !loaded || !apiToken || this.store.get(taskId)) {
+			return;
+		}
+		const pullRequests = pullRequestsOf([card.task, ...card.subtasks], loaded.pullRequests);
+		const repository = await resolveRepository(this.context.workspaceState, loaded.listId, pullRequests);
+		if (!repository) {
+			return;
+		}
+		try {
+			await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: vscode.l10n.t('Queuing {0}…', card.task.name) }, (_progress, token) =>
+				this.orchestrator.enqueue({ listId: loaded.listId, apiToken, card, pullRequests, repository }, token));
+		} catch (error) {
+			vscode.window.showErrorMessage(vscode.l10n.t('Could not queue {0}: {1}', card.task.name, error instanceof Error ? error.message : String(error)));
+		}
+	}
+
+	/** Asks for the answer to the stage that a run stopped in, and goes on with the run. */
+	private async reply(taskId: string): Promise<void> {
+		const run = this.store.get(taskId);
+		if (!run) {
+			return;
+		}
+		const answer = await vscode.window.showInputBox({
+			title: vscode.l10n.t('Reply to {0}', run.stages[run.stageIndex]?.label ?? run.taskName),
+			prompt: run.attention?.message,
+			ignoreFocusOut: true,
+			validateInput: input => input.trim() ? undefined : vscode.l10n.t('Enter a reply.'),
+		});
+		if (answer?.trim()) {
+			this.orchestrator.reply(taskId, answer);
+		}
+	}
+
+	/** Offers everything that can be done with a task's run. */
+	private async showMore(taskId: string): Promise<void> {
+		const run = this.store.get(taskId);
+		if (!run) {
+			return;
+		}
+		const stage = run.stages[run.stageIndex];
+		const items: MenuItem[] = [];
+		if (run.state === 'needsYou') {
+			if (stage?.sessionId) {
+				items.push(
+					{ label: vscode.l10n.t('Reply…'), detail: vscode.l10n.t('Answer the stage in its session, and go on'), run: () => this.reply(taskId) },
+					{ label: vscode.l10n.t('Resume'), detail: vscode.l10n.t('Go on with the stage in its session'), run: () => this.orchestrator.resume(taskId) },
+				);
+			}
+			items.push(
+				{ label: vscode.l10n.t('Retry Stage'), detail: vscode.l10n.t('Run the stage again in a new session'), run: () => this.orchestrator.retry(taskId) },
+				{ label: vscode.l10n.t('Skip Stage'), detail: vscode.l10n.t('Go on with the next stage'), run: () => this.orchestrator.advance(taskId, 'skipped') },
+				{ label: vscode.l10n.t('Mark Stage Done'), detail: vscode.l10n.t('You finished the stage, such as in the terminal; go on with the next stage'), run: () => this.orchestrator.advance(taskId, 'done') },
+			);
+		}
+		if (run.state === 'running') {
+			items.push({ label: vscode.l10n.t('Stop'), run: () => this.orchestrator.stop(taskId) });
+		}
+		if (run.state === 'queued') {
+			items.push({ label: vscode.l10n.t('Remove from Queue'), run: () => this.orchestrator.unqueue(taskId) });
+		}
+		if (run.worktree && run.state !== 'running') {
+			items.push({ label: vscode.l10n.t('Continue in Terminal'), detail: vscode.l10n.t('Open Claude Code on the last session of the run, in its worktree'), run: () => this.orchestrator.openTerminal(taskId) });
+		}
+		if (run.stages.some(item => item.logFile)) {
+			items.push({ label: vscode.l10n.t('Open Log'), run: () => this.orchestrator.openLog(taskId) });
+		}
+		items.push({ label: vscode.l10n.t('Open Task Details'), detail: vscode.l10n.t('What the stages read about the task'), run: () => vscode.window.showTextDocument(vscode.Uri.file(run.contextFile), { preview: true }) });
+		if (run.pullRequestUrl) {
+			items.push({ label: vscode.l10n.t('Open Pull Request'), run: () => vscode.env.openExternal(vscode.Uri.parse(run.pullRequestUrl!, true)) });
+		}
+		items.push({ label: vscode.l10n.t('Open in ClickUp'), run: () => vscode.env.openExternal(vscode.Uri.parse(run.taskUrl, true)) });
+		if (run.state !== 'queued') {
+			items.push({ label: vscode.l10n.t('Remove Run…'), detail: vscode.l10n.t('Put the task back in the Inbox'), run: () => this.remove(taskId) });
+		}
+		const picked = await vscode.window.showQuickPick(items, { title: run.taskName });
+		await picked?.run();
+	}
+
+	private async remove(taskId: string): Promise<void> {
+		const run = this.store.get(taskId);
+		if (!run) {
+			return;
+		}
+		const removeRun = vscode.l10n.t('Remove Run');
+		const removeWorktree = vscode.l10n.t('Remove Run and Worktree');
+		const choice = await vscode.window.showWarningMessage(
+			vscode.l10n.t('Remove the run of "{0}"?', run.taskName),
+			{ modal: true, detail: run.worktree ? vscode.l10n.t('The task goes back to the Inbox. The worktree {0} and the branch {1} stay unless you remove the worktree too; the branch always stays.', run.worktree, run.branch ?? '') : vscode.l10n.t('The task goes back to the Inbox.') },
+			...(run.worktree ? [removeRun, removeWorktree] : [removeRun]),
+		);
+		if (choice) {
+			await this.orchestrator.remove(taskId, choice === removeWorktree);
 		}
 	}
 
@@ -368,6 +570,9 @@ export class BoardController implements vscode.Disposable {
 	}
 
 	dispose(): void {
+		if (this.renderTimer) {
+			clearTimeout(this.renderTimer);
+		}
 		this.panel?.dispose();
 		this.detach();
 		this.disposables.forEach(disposable => disposable.dispose());
@@ -377,17 +582,4 @@ export class BoardController implements vscode.Disposable {
 /** Returns the path of the GitHub CLI. */
 function ghPath(): string {
 	return vscode.workspace.getConfiguration('clickupboard').get<string>('github.ghPath', '').trim() || 'gh';
-}
-
-/** Quotes a command for a shell, unless it is a plain word. */
-function quoteShellArgument(value: string): string {
-	return /^[\w./-]+$/.test(value) ? value : `"${value.replace(/["\\$`]/g, character => `\\${character}`)}"`;
-}
-
-function readBoardConfig(): BoardConfig {
-	const configuration = vscode.workspace.getConfiguration('clickupboard');
-	const phases = configuration.get<string[]>('phases', []).filter(phase => typeof phase === 'string' && phase.trim());
-	const rules = configuration.get<PhaseRule[]>('rules', []).filter(rule => rule && typeof rule === 'object');
-	const defaultPhase = configuration.get<string>('defaultPhase', '').trim() || phases[0] || vscode.l10n.t('Not Started');
-	return { phases, defaultPhase, rules };
 }

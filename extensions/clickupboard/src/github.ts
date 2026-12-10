@@ -5,6 +5,7 @@
 
 import * as cp from 'node:child_process';
 import * as vscode from 'vscode';
+import type { ClickUpTask } from './clickup';
 
 /** The most recent pull requests that the board reads per repository. */
 const maxPullRequests = 300;
@@ -35,7 +36,10 @@ interface GhPullRequest {
 
 /** The part of the built-in git extension's API that the board uses. */
 interface GitApi {
-	readonly repositories: readonly { readonly state: { readonly remotes: readonly { readonly fetchUrl?: string; readonly pushUrl?: string }[] } }[];
+	readonly repositories: readonly {
+		readonly rootUri: vscode.Uri;
+		readonly state: { readonly remotes: readonly { readonly fetchUrl?: string; readonly pushUrl?: string }[] };
+	}[];
 }
 
 /** Why the GitHub CLI failed. */
@@ -60,6 +64,17 @@ export function findTaskIds(text: string): string[] {
 	return [...ids];
 }
 
+/** Returns the pull requests that name the given tasks, without duplicates. */
+export function pullRequestsOf(tasks: readonly ClickUpTask[], prs: PullRequestsByTask): PullRequest[] {
+	const result = new Map<string, PullRequest>();
+	for (const task of tasks) {
+		for (const pr of prs.get(task.id.toLowerCase()) ?? []) {
+			result.set(pr.url, pr);
+		}
+	}
+	return [...result.values()];
+}
+
 /** Returns `owner/name` of the GitHub repository at a remote URL, such as `git@github.com:owner/name.git`. */
 export function parseGitHubRepository(url: string): string | undefined {
 	const match = /github\.com[:/](?<owner>[^/\s]+)\/(?<name>[^/\s]+?)(?:\.git)?\/?$/i.exec(url.trim());
@@ -68,25 +83,33 @@ export function parseGitHubRepository(url: string): string | undefined {
 
 /** Returns the GitHub repositories of the remotes of the git repositories open in the workspace. */
 export async function getWorkspaceRepositories(): Promise<string[]> {
+	return [...(await getWorkspaceRepositoryFolders()).keys()];
+}
+
+/**
+ * Returns the GitHub repositories (`owner/name`) of the remotes of the git repositories open in
+ * the workspace, with the root folder of the first git repository that has each.
+ */
+export async function getWorkspaceRepositoryFolders(): Promise<Map<string, vscode.Uri>> {
+	const folders = new Map<string, vscode.Uri>();
 	const extension = vscode.extensions.getExtension<{ getAPI(version: 1): GitApi }>('vscode.git');
 	if (!extension) {
-		return [];
+		return folders;
 	}
 	try {
 		const api = (extension.isActive ? extension.exports : await extension.activate()).getAPI(1);
-		const repositories = new Set<string>();
 		for (const repository of api.repositories) {
 			for (const remote of repository.state.remotes) {
 				const name = parseGitHubRepository(remote.fetchUrl ?? remote.pushUrl ?? '');
-				if (name) {
-					repositories.add(name);
+				if (name && !folders.has(name)) {
+					folders.set(name, repository.rootUri);
 				}
 			}
 		}
-		return [...repositories];
 	} catch {
-		return [];
+		// No repositories then.
 	}
+	return folders;
 }
 
 /**
