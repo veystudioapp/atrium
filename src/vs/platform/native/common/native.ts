@@ -283,6 +283,11 @@ export interface INativeSystemWideKeybindingResult {
 	readonly failed: string[];
 }
 
+export type ShellCommandInstallResult =
+	| 'installed'
+	| 'alreadyInstalled'
+	| 'requiresPrivileges';
+
 export interface ICommonNativeHostService {
 
 	readonly _serviceBrand: undefined;
@@ -532,6 +537,11 @@ export interface ICommonNativeHostService {
 
 	// macOS Shell command
 	installShellCommand(): Promise<void>;
+	/**
+	 * Installs the shell command in PATH without asking for administrator
+	 * privileges. Never shows UI.
+	 */
+	tryInstallShellCommandWithoutPrivileges(): Promise<ShellCommandInstallResult>;
 	uninstallShellCommand(): Promise<void>;
 
 	// Lifecycle

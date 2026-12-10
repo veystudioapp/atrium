@@ -209,6 +209,9 @@ import './contrib/keybindingsExport/electron-browser/keybindingsExport.contribut
 // System-wide (OS global) Keybindings
 import './contrib/keybindings/electron-browser/systemWideKeybindings.contribution.js';
 
+// Shell Command (auto install on first launch)
+import './contrib/shellCommand/electron-browser/shellCommand.contribution.js';
+
 //#endregion
 
 export { main } from './electron-browser/desktop.main.js';

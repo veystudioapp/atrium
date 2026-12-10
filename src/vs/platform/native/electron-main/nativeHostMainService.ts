@@ -27,7 +27,7 @@ import { IEnvironmentMainService } from '../../environment/electron-main/environ
 import { createDecorator, IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { ILifecycleMainService, IRelaunchOptions } from '../../lifecycle/electron-main/lifecycleMainService.js';
 import { ILogService } from '../../log/common/log.js';
-import { FocusMode, IApplicationBadge, ICommonNativeHostService, INativeAppWindow, INativeAppWindows, INativeHostOptions, INativeSystemWideKeybinding, INativeSystemWideKeybindingResult, INativeZipFile, INativeZipOptions, INativeZipProgress, INativeZipResult, IOpenAgentsWindowOptions, IOSProperties, IOSProxy, IOSProxyConfig, IOSStatistics, IStartTracingOptions, IToastOptions, IToastResult, PowerSaveBlockerType, SystemIdleState, ThermalState } from '../common/native.js';
+import { FocusMode, IApplicationBadge, ICommonNativeHostService, INativeAppWindow, INativeAppWindows, INativeHostOptions, INativeSystemWideKeybinding, INativeSystemWideKeybindingResult, INativeZipFile, INativeZipOptions, INativeZipProgress, INativeZipResult, IOpenAgentsWindowOptions, IOSProperties, IOSProxy, IOSProxyConfig, IOSStatistics, IStartTracingOptions, IToastOptions, IToastResult, PowerSaveBlockerType, ShellCommandInstallResult, SystemIdleState, ThermalState } from '../common/native.js';
 import { excludeOwnWindowSources, getScreenWindowId, getWindowSourceId, OrderedAppWindow, orderAppWindows } from '../common/appWindows.js';
 import { AppWindowCaptureFeedback, IAppWindowCaptureFeedbackOptions, IAppWindowCaptureOverlay } from './appWindowCaptureFeedback.js';
 import { captureMacWindow, getMacScreenWindows } from './macScreenWindows.js';
@@ -618,13 +618,34 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 	async installShellCommand(windowId: number | undefined): Promise<void> {
 		const { source, target } = await this.getShellCommandLink();
 
-		// Only install unless already existing
+		if (await this.isShellCommandInstalled(source, target)) {
+			return;
+		}
+
+		if (await this.doInstallShellCommandWithoutPrivileges(source, target)) {
+			return;
+		}
+
+		await this.installShellCommandWithPrivileges(windowId, source, target);
+	}
+
+	async tryInstallShellCommandWithoutPrivileges(windowId: number | undefined): Promise<ShellCommandInstallResult> {
+		const { source, target } = await this.getShellCommandLink();
+
+		if (await this.isShellCommandInstalled(source, target)) {
+			return 'alreadyInstalled';
+		}
+
+		return await this.doInstallShellCommandWithoutPrivileges(source, target) ? 'installed' : 'requiresPrivileges';
+	}
+
+	private async isShellCommandInstalled(source: string, target: string): Promise<boolean> {
 		try {
 			const { symbolicLink } = await SymlinkSupport.stat(source);
 			if (symbolicLink && !symbolicLink.dangling) {
 				const linkTargetRealPath = await Promises.realpath(source);
 				if (target === linkTargetRealPath) {
-					return;
+					return true;
 				}
 			}
 		} catch (error) {
@@ -633,7 +654,42 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 			}
 		}
 
-		await this.installShellCommandWithPrivileges(windowId, source, target);
+		return false;
+	}
+
+	/**
+	 * Returns `false` when administrator privileges are needed, i.e. the
+	 * folder is not writable or `source` is a regular file we must not
+	 * silently replace.
+	 */
+	private async doInstallShellCommandWithoutPrivileges(source: string, target: string): Promise<boolean> {
+		try {
+			await fs.promises.mkdir(dirname(source), { recursive: true });
+
+			try {
+				const { symbolicLink } = await SymlinkSupport.stat(source);
+				if (!symbolicLink) {
+					return false;
+				}
+
+				// Stale link, e.g. to another copy of the app
+				await fs.promises.unlink(source);
+			} catch (error) {
+				if (error.code !== 'ENOENT') {
+					throw error;
+				}
+			}
+
+			await fs.promises.symlink(target, source);
+
+			return true;
+		} catch (error) {
+			if (error.code === 'EACCES' || error.code === 'EPERM') {
+				return false;
+			}
+
+			throw error;
+		}
 	}
 
 	private async installShellCommandWithPrivileges(windowId: number | undefined, source: string, target: string): Promise<void> {

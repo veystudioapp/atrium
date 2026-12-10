@@ -243,6 +243,13 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		// The title is that of the active project
 		this._register(runOnChange(this.projectsService.activeProject, () => this.updateTitle(this.title)));
 
+		// The sessions show only while there is a project: the active one's sessions alone show
+		this._register(runOnChange(this.projectsService.activeProject.map(project => !!project), () => {
+			if (this.updateSessionsControlVisibility().changed) {
+				this.relayout();
+			}
+		}));
+
 		// View state for the ViewPane is currently global per-provider basically,
 		// but some other strictly per-model state will require a separate memento.
 		this.memento = new Memento(`interactive-session-view-${CHAT_PROVIDER_ID}`, this.storageService);
@@ -1134,7 +1141,9 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		}
 
 		let newSessionsContainerVisible: boolean;
-		if (this.chatViewHostService.sessionsOnly.get()) {
+		if (!this.projectsService.activeProject.get()) {
+			newSessionsContainerVisible = false; // no project, whose sessions alone would show
+		} else if (this.chatViewHostService.sessionsOnly.get()) {
 			newSessionsContainerVisible = !this.welcomeController?.isShowingWelcome.get(); // only the sessions show
 		} else if (this.sessionsListRevealCount > 0) {
 			newSessionsContainerVisible = true;
