@@ -43,12 +43,14 @@ import type { IAgentHostCustomizationManagementCommandMap } from './agentHostCus
 import type { IAgentHostCatalogManagementCommandMap } from './agentHostCatalogManagement.js';
 import { AgentHostPluginManagementCapability } from './meta/agentHostCustomizationManagementMeta.js';
 import { AgentHostBuildMetaKey, AgentHostUpgradeMethodCapabilityMetaKey, type IAgentHostBuild } from './meta/agentHostUpgradeMeta.js';
+import { AgentHostAgentExtensionsCapabilityMetaKey } from './meta/agentHostAgentExtensionsMeta.js';
 import type { IAgentDecisionsRequest, IAgentDecisionsResult } from './agentDecisions.js';
 
 export { supportsAgentHostArtifactRemoval } from './meta/agentHostArtifactRemovalMeta.js';
 export { StageCreateSessionImportChunkExtensionMethod, stageCreateSessionImportChunkParamsValidator, supportsAgentHostCreateSessionImport };
 export { supportsAgentHostDevContainerEngines, supportsAgentHostDevContainerEnvironments, supportsAgentHostDevContainerFolderContainers, supportsAgentHostDevContainers } from './meta/agentHostDevContainersMeta.js';
 export { supportsAgentHostSessionMove } from './meta/agentHostSessionMoveMeta.js';
+export { supportsAgentHostAgentExtensions } from './meta/agentHostAgentExtensionsMeta.js';
 
 export const DevContainerIsDockerAvailableExtensionMethod = 'vscode/devContainers/isDockerAvailable';
 /** Requires {@link supportsAgentHostDevContainerEngines}; hosts without it only support Docker. */
@@ -186,14 +188,6 @@ export const RegisterClientArtifactIntegrationsExtensionMethod = 'vscode/clientA
 export const ClientArtifactIntegrationUpdateExtensionMethod = 'vscode/clientArtifactIntegrations/update';
 /** Host → client: a request against the client's own integrations. */
 export const ClientArtifactIntegrationExtensionMethod = 'vscode/clientArtifactIntegrations';
-/** Present when the host serves {@link ListAgentExtensionsExtensionMethod} and {@link SetAgentExtensionEnabledExtensionMethod}. */
-export const AgentHostAgentExtensionsCapabilityMetaKey = 'vscode.copilotExtensions';
-
-/** Whether the host advertised {@link AgentHostAgentExtensionsCapabilityMetaKey}. */
-export function supportsAgentHostAgentExtensions(result: { readonly _meta?: Readonly<Record<string, unknown>> } | undefined): boolean {
-	return result?._meta?.[AgentHostAgentExtensionsCapabilityMetaKey] === true;
-}
-
 export const ListAgentExtensionsExtensionMethod = 'vscode/listAgentExtensions';
 export const SetAgentExtensionEnabledExtensionMethod = 'vscode/setAgentExtensionEnabled';
 export const AgentHostChatStateFileCapabilityMetaKey = 'vscode.getAgentHostSessionStateFile.chat';
