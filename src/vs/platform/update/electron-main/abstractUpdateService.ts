@@ -17,7 +17,7 @@ import { IEnvironmentMainService } from '../../environment/electron-main/environ
 import { ILifecycleMainService, LifecycleMainPhase } from '../../lifecycle/electron-main/lifecycleMainService.js';
 import { ILogService } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
-import { IRequestService } from '../../request/common/request.js';
+import { asJson, IRequestService } from '../../request/common/request.js';
 import { StorageScope, StorageTarget } from '../../storage/common/storage.js';
 import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
@@ -30,7 +30,24 @@ export interface IUpdateURLOptions {
 	readonly internalOrg?: string;
 }
 
+const GITHUB_RELEASES_UPDATE_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/?$/;
+
+/**
+ * Whether `updateUrl` is a repository's GitHub Releases page (`https://github.com/<owner>/<repo>/releases`)
+ * rather than an update server. Releases are static: each one carries an `update-<platform>.json` with the
+ * answer an update server would give, and since that file cannot reply "no update" (`204`) to a build that
+ * is already the latest, the commit in it is compared here instead (see `doIsLatestVersion`).
+ */
+export function isGitHubReleasesUpdateUrl(baseUpdateUrl: string | undefined): boolean {
+	return !!baseUpdateUrl && GITHUB_RELEASES_UPDATE_URL.test(baseUpdateUrl);
+}
+
 export function createUpdateURL(baseUpdateUrl: string, platform: string, quality: string, commit: string, options?: IUpdateURLOptions): string {
+	if (isGitHubReleasesUpdateUrl(baseUpdateUrl)) {
+		// GitHub redirects `latest/download/<asset>` to the asset of the newest (non-prerelease) release.
+		return `${baseUpdateUrl.replace(/\/$/, '')}/latest/download/update-${platform}.json`;
+	}
+
 	const url = new URL(`${baseUpdateUrl}/api/update/${platform}/${quality}/${commit}`);
 
 	if (options?.background) {
@@ -508,7 +525,33 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		}
 
 		this.setDeferred(false);
+
+		if (isGitHubReleasesUpdateUrl(this.productService.updateUrl) && !await this.isNewerBuildInStaticFeed(explicit)) {
+			return;
+		}
+
 		this.doCheckForUpdates(explicit);
+	}
+
+	/**
+	 * The platform services take any update they are handed as newer, which a static feed always hands them,
+	 * so with one they only run once the feed is known to name another build. Moves to Idle when it does not.
+	 * A failed check also returns `true`, leaving the platform service to report the failure.
+	 */
+	private async isNewerBuildInStaticFeed(explicit: boolean): Promise<boolean> {
+		this.setState(State.CheckingForUpdates(explicit));
+		const isLatest = await this.doIsLatestVersion();
+
+		if (this.state.type !== StateType.CheckingForUpdates) {
+			return false; // updates were disabled meanwhile
+		}
+
+		if (isLatest) {
+			this.setState(State.Idle(this.getUpdateType(), undefined, explicit || undefined));
+			return false;
+		}
+
+		return true;
 	}
 
 	async downloadUpdate(explicit: boolean): Promise<void> {
@@ -704,6 +747,16 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			const context = await this.requestService.request({ url, headers, callSite: 'updateService.isLatestVersion' }, token);
 			const statusCode = context.res.statusCode;
 			this.logService.trace('update#isLatestVersion() - response', { statusCode });
+
+			if (isGitHubReleasesUpdateUrl(this.productService.updateUrl)) {
+				// 404: the latest release has no build for this platform.
+				if (statusCode === 404) {
+					return true;
+				}
+				const update = await asJson<IUpdate>(context);
+				return !update?.version || update.version === (commit ?? this.productService.commit);
+			}
+
 			// The update server replies with 204 (No Content) when no update is available.
 			return statusCode === 204;
 

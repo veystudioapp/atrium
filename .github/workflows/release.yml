@@ -77,6 +77,21 @@ jobs:
           echo "BUILD_DIR=$(cd .. && pwd)" >> "$GITHUB_ENV"
           mkdir -p .build/release
 
+      # In-app updates are VS Code's own update service, pointed at this repository's releases: it
+      # reads `releases/latest/download/update-<platform>.json` (written by the publish job) and
+      # updates when the commit there is not its own. Only builds from here get an `updateUrl`, so a
+      # local build never checks. The quality is our own: `stable` and `insider` pull Microsoft-only
+      # files into the Windows build, and the build leaves `release` out of the version.
+      - name: Configure updates
+        run: |
+          node -e "
+            const fs = require('fs');
+            const product = JSON.parse(fs.readFileSync('product.json', 'utf8'));
+            product.updateUrl = 'https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases';
+            product.quality = 'release';
+            fs.writeFileSync('product.json', JSON.stringify(product, null, '\t') + '\n');
+          "
+
       - uses: ./.github/actions/setup
 
       # Packaging strips the Authenticode signatures of the bundled .node and .exe files before
@@ -189,6 +204,16 @@ jobs:
           fi
           xcrun stapler staple "$dmg"
 
+      # Squirrel.Mac, which installs macOS updates, only takes a zip of the app, and only one signed
+      # by the same Developer ID as the running app, so unsigned builds get no zip. Notarizing the
+      # DMG notarized the app inside too; stapling its ticket lets the update launch offline.
+      - name: Create the update zip
+        if: matrix.platform == 'darwin' && env.MAC_SIGNING == 'true'
+        run: |
+          app="$BUILD_DIR/VSCode-darwin-$VSCODE_ARCH/$APP_NAME"
+          xcrun stapler staple "$app" || echo "::warning::could not staple the app, so Gatekeeper checks its notarization online"
+          ditto -c -k --sequesterRsrc --keepParent "$app" ".build/release/$ARTIFACT.zip"
+
       # A .deb is left out: its dependency list is checked against VS Code's reference list,
       # which only matches a build against the Debian sysroots of Microsoft's build agents.
       - name: Archive the Linux build
@@ -231,6 +256,16 @@ jobs:
           path: installers
           pattern: installers-*
           merge-multiple: true
+
+      # The runner's own Node may be too old to run TypeScript directly.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # What an older build reads to find this release's installers, one file per platform.
+      # Attached with them, so the release never becomes the latest without them.
+      - name: Write the update files
+        run: node build/update-manifest.ts installers "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
 
       # The notes are the commit subjects since the previous tag, without merge commits.
       - name: Publish

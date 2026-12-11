@@ -213,7 +213,8 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 		let version = packageJson.version;
 		const quality = (product as { quality?: string }).quality;
 
-		if (quality && quality !== 'stable') {
+		// Atrium's `release` quality (set by release.yml) keeps package.json's version.
+		if (quality && quality !== 'stable' && quality !== 'release') {
 			version += '-' + quality;
 		}
 
