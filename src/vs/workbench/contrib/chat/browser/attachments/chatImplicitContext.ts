@@ -9,15 +9,17 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { autorun } from '../../../../../base/common/observable.js';
-import { basename } from '../../../../../base/common/resources.js';
+import { basename, isEqual } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { getCodeEditor, ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { isLocation, Location } from '../../../../../editor/common/languages.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IWorkbenchContribution } from '../../../../common/contributions.js';
 import { EditorsOrder } from '../../../../common/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { IProjectsService } from '../../../../services/projects/common/projects.js';
 import { WebviewEditor } from '../../../webviewPanel/browser/webviewEditor.js';
 import { WebviewInput } from '../../../webviewPanel/browser/webviewEditorInput.js';
 import { IChatEditingService } from '../../common/editing/chatEditingService.js';
@@ -47,7 +49,9 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 		@IChatEditingService private readonly chatEditingService: IChatEditingService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@ILanguageModelIgnoredFilesService private readonly ignoredFilesService: ILanguageModelIgnoredFilesService,
-		@IChatContextService private readonly chatContextService: IChatContextService
+		@IChatContextService private readonly chatContextService: IChatContextService,
+		@IProjectsService private readonly projectsService: IProjectsService,
+		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 	) {
 		super();
 		this._currentCancelTokenSource = this._register(new MutableDisposable<CancellationTokenSource>());
@@ -109,6 +113,11 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 			this.chatEditingService.editingSessionsObs.read(reader);
 			this.updateImplicitContext();
 		}));
+		// A file of the project that was active is no context for the chats of the one made active now.
+		this._register(autorun(reader => {
+			this.projectsService.activeProject.read(reader);
+			this.updateImplicitContext();
+		}));
 		this._register(this.configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('chat.implicitContext.enabled')) {
 				this._implicitContextEnablement = this.configurationService.getValue<{ [mode: string]: string }>('chat.implicitContext.enabled');
@@ -160,6 +169,16 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 			}
 		}
 		return undefined;
+	}
+
+	/**
+	 * Whether `uri` is a file of a project of the window other than the active one. The chats of a project work in it
+	 * alone, so a file another project's editor shows is not suggested to them.
+	 */
+	private isInOtherProject(uri: URI | undefined): boolean {
+		const project = this.projectsService.activeProject.get();
+		const folder = uri && this.workspaceContextService.getWorkspaceFolder(uri);
+		return !!project && !!folder && !isEqual(folder.uri, project.uri);
 	}
 
 	private findActiveCustomEditor(): CustomEditorInput | undefined {
@@ -244,6 +263,10 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 		) {
 			newValue = undefined;
 		}
+		if (this.isInOtherProject(uri)) {
+			newValue = undefined;
+			providerContext = undefined;
+		}
 
 		if (cancelTokenSource.token.isCancellationRequested) {
 			return;
@@ -264,8 +287,10 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 				// When there's a non-code active editor (e.g. Settings is open), preserve
 				// existing values so the attachment bar stays visible.
 				// But when there's no active editor at all, clear the values.
+				// Values of another project are cleared rather than preserved.
 				const hasActiveEditor = !!this.editorService.activeEditor;
-				if (newValue !== undefined || !widget.input.implicitContext.hasValue || !hasActiveEditor || browser || customEditor) {
+				const hasOtherProjectValue = widget.input.implicitContext.values.some(value => this.isInOtherProject(value.uri));
+				if (newValue !== undefined || !widget.input.implicitContext.hasValue || !hasActiveEditor || browser || customEditor || hasOtherProjectValue) {
 					widget.input.implicitContext.setValues([{ value: newValue, isSelection }, { value: providerContext, isSelection: false }]);
 				}
 			} else {

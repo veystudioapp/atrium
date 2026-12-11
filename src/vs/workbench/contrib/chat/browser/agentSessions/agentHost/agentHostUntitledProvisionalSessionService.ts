@@ -603,21 +603,12 @@ export class AgentHostUntitledProvisionalSessionService extends Disposable imple
 		return this._generationMatchingDesiredState(entry)?.workingDirectories;
 	}
 
-	private _computeWorkingDirectories(primary: URI | undefined, provider: string): readonly URI[] | undefined {
-		return computeWorkingDirectories(primary, this._workspaceContextService.getWorkspace().folders.map(folder => folder.uri), this._agentHostService.rootState.value, provider);
-	}
-
 	private _computeEntryWorkingDirectories(entry: IEntry): readonly URI[] | undefined {
 		const primary = entry.workingDirectory;
 		if (!primary || !entry.usesWorkspaceRootSet || !supportsMultipleWorkingDirectories(this._agentHostService.rootState.value, entry.provider)) {
 			return primary ? [primary] : undefined;
 		}
-		const current = entry.generation?.workingDirectories ?? [primary];
-		return computeDesiredWorkingDirectories(
-			primary,
-			current,
-			this._workspaceContextService.getWorkspace().folders.map(folder => folder.uri),
-		);
+		return computeDesiredWorkingDirectories(primary);
 	}
 
 	private _updateActiveClientScope(entry: IEntry): void {
@@ -658,7 +649,7 @@ export class AgentHostUntitledProvisionalSessionService extends Disposable imple
 		if (!entry.ownsBackend) {
 			return;
 		}
-		if (!entry.usesWorkspaceRootSet && (this._computeWorkingDirectories(entry.workingDirectory, entry.provider)?.length ?? 0) > 1) {
+		if (!entry.usesWorkspaceRootSet && (computeWorkingDirectories(entry.workingDirectory)?.length ?? 0) > 1) {
 			entry.usesWorkspaceRootSet = true;
 		}
 		this._updateActiveClientScope(entry);
@@ -842,7 +833,7 @@ export class AgentHostUntitledProvisionalSessionService extends Disposable imple
 			config,
 			configVersion,
 			workingDirectory,
-			usesWorkspaceRootSet: (this._computeWorkingDirectories(workingDirectory, provider)?.length ?? 0) > 1,
+			usesWorkspaceRootSet: (computeWorkingDirectories(workingDirectory)?.length ?? 0) > 1,
 			resolvedConfig,
 			draftSync: lifetime.add(new MutableDisposable()),
 			disposed: false,
@@ -1109,7 +1100,7 @@ export class AgentHostUntitledProvisionalSessionService extends Disposable imple
 				// (`undefined`, last folder removed) therefore lets the host choose
 				// rather than resurrecting a folder that no longer exists.
 				const targetWorkingDirectory = oldEntry.workingDirectory;
-				if (!oldEntry.usesWorkspaceRootSet && (this._computeWorkingDirectories(targetWorkingDirectory, provider)?.length ?? 0) > 1) {
+				if (!oldEntry.usesWorkspaceRootSet && (computeWorkingDirectories(targetWorkingDirectory)?.length ?? 0) > 1) {
 					oldEntry.usesWorkspaceRootSet = true;
 				}
 				const targetWorkingDirectories = this._computeEntryWorkingDirectories(oldEntry);
@@ -1258,7 +1249,7 @@ export class AgentHostUntitledProvisionalSessionService extends Disposable imple
 			return Promise.resolve();
 		}
 		entry.workingDirectory = newWorkingDirectory;
-		entry.usesWorkspaceRootSet = (this._computeWorkingDirectories(newWorkingDirectory, entry.provider)?.length ?? 0) > 1;
+		entry.usesWorkspaceRootSet = (computeWorkingDirectories(newWorkingDirectory)?.length ?? 0) > 1;
 		this._updateActiveClientScope(entry);
 		entry.configVersion++;
 		entry.resolvedConfig = undefined;

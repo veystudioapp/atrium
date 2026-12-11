@@ -8312,7 +8312,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			return this._hostAddressableWorkingDirectories(creation.workingDirectories);
 		}
 		return this._hostAddressableWorkingDirectories(
-			computeWorkingDirectories(primary, this._workspaceContextService.getWorkspace().folders.map(folder => folder.uri), this._getRootState(), this._config.provider)
+			computeWorkingDirectories(primary)
 		);
 	}
 

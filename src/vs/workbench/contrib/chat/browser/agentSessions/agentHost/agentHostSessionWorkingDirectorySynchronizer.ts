@@ -10,9 +10,10 @@
  * ## Why
  *
  * A session's working directories are the folders its agent may read and write.
- * They are chosen when the session is created. Without this service, adding a
- * folder to the workspace would leave existing sessions unable to see it, and
- * removing one would leave them with access the user revoked.
+ * They are chosen when the session is created. In Atrium each workspace folder
+ * is a separate project, so a session works only in its primary; sessions that
+ * were created in several projects of the workspace drop the other ones, which
+ * would otherwise show those projects' changes in the session's Changes pill.
  *
  * ## What "reconcile" means
  *
@@ -20,7 +21,7 @@
  * deltas. So this service compares two lists and emits the difference:
  *
  * - **current** — the directories the session has, from its authoritative state.
- * - **desired** — what it should have, derived from today's workspace folders
+ * - **desired** — what it should have: its primary alone
  *   (see `computeDesiredWorkingDirectories`).
  *
  * Folders in *desired* but not *current* are dispatched as
@@ -331,13 +332,8 @@ export class AgentHostSessionWorkingDirectorySynchronizer extends Disposable imp
 		if (current.length === 0) {
 			return;
 		}
-		// The session's own primary stays the primary; only its peers follow the workspace.
-		const desired = computeDesiredWorkingDirectories(
-			current[0],
-			current,
-			this._workspaceContextService.getWorkspace().folders.map(folder => folder.uri),
-			this._uriIdentityService.extUri,
-		);
+		// The session's own primary stays the primary; peers from other projects are removed.
+		const desired = computeDesiredWorkingDirectories(current[0]);
 		// `slice(1)` on both sides keeps the immutable primary out of the diff.
 		const toKey = (uri: URI) => this._uriIdentityService.extUri.getComparisonKey(uri);
 		const currentSet = new ResourceSet(current, toKey);

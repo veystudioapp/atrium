@@ -6,7 +6,7 @@
 import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { ResourceMap, ResourceSet } from '../../../../../../base/common/map.js';
-import { extUriBiasedIgnorePathCase, isEqual, type IExtUri } from '../../../../../../base/common/resources.js';
+import { isEqual, type IExtUri } from '../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { createDecorator } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../../../platform/instantiation/common/extensions.js';
@@ -21,25 +21,14 @@ import { autorun } from '../../../../../../base/common/observable.js';
 export const IAgentHostNewSessionFolderService = createDecorator<IAgentHostNewSessionFolderService>('agentHostNewSessionFolderService');
 
 /**
- * Computes the ordered working-directory set for a new agent-host session:
- * `[primary, …otherWorkspaceFolders]`, with the primary at index 0. The other
- * workspace folders are included only when the primary is itself a workspace
- * folder and `provider` advertises the `multipleWorkingDirectories` capability
- * in `rootState`; otherwise (single-folder workspace, a standalone primary,
- * unadvertised capability, or an unavailable root state) just `[primary]` is
- * returned. Support is opt-in per the {@link AgentCapabilities} convention, and
- * the node-side guard remains the authoritative backstop. Returns `undefined`
+ * Computes the working-directory set for a new agent-host session: just
+ * `[primary]`. Each folder of an Atrium window is a separate project, so a
+ * session never works in the other folders of the workspace: their files,
+ * changes and customizations belong to other projects. Returns `undefined`
  * when no primary was chosen.
  */
-export function computeWorkingDirectories(primary: URI | undefined, workspaceFolders: readonly URI[], rootState: RootState | Error | undefined, provider: string): readonly URI[] | undefined {
-	if (!primary) {
-		return undefined;
-	}
-	const supportsMultiple = supportsMultipleWorkingDirectories(rootState, provider);
-	if (!supportsMultiple || !workspaceFolders.some(folder => extUriBiasedIgnorePathCase.isEqual(folder, primary))) {
-		return [primary];
-	}
-	return computeDesiredWorkingDirectories(primary, [primary], workspaceFolders);
+export function computeWorkingDirectories(primary: URI | undefined): readonly URI[] | undefined {
+	return primary ? [primary] : undefined;
 }
 
 export function supportsMultipleWorkingDirectories(rootState: RootState | Error | undefined, provider: string): boolean {
@@ -133,46 +122,15 @@ export function resolveFolderPickerDecisionUpdate(
 }
 
 /**
- * Computes the working-directory set a session should have for the current
- * workspace, as `[primary, ...secondaries]`.
- *
- * A secondary is kept only while it remains a workspace folder, so folders the
- * user removed drop out. Folders the user added are appended. The primary is
+ * Computes the working-directory set a session should have: its primary alone.
+ * The other folders of the workspace are other projects (see
+ * {@link computeWorkingDirectories}), so a session that already works in some
+ * of them, as sessions created before this rule did, drops them. The primary is
  * never dropped, even when it is no longer a workspace folder — an agent's
  * process root is fixed once the session starts.
- *
- * Ordering is stable rather than meaningful: retained secondaries keep their
- * existing order and newly added folders follow workspace order, so an
- * unchanged workspace always recomputes an identical set.
  */
-export function computeDesiredWorkingDirectories(
-	primary: URI,
-	currentWorkingDirectories: readonly URI[],
-	workspaceFolders: readonly URI[],
-	extUri: IExtUri = extUriBiasedIgnorePathCase,
-): readonly URI[] {
-	// Set lookups avoid quadratic scans on this hot path in large multi-root workspaces.
-	const toKey = (uri: URI) => extUri.getComparisonKey(uri);
-	const workspaceFolderSet = new ResourceSet(workspaceFolders, toKey);
-	const desired: URI[] = [primary];
-	const included = new ResourceSet([primary], toKey);
-	const addIfWorkspaceSecondary = (candidate: URI) => {
-		if (included.has(candidate) || !workspaceFolderSet.has(candidate)) {
-			return;
-		}
-		included.add(candidate);
-		desired.push(candidate);
-	};
-
-	// Retained secondaries first so their existing order survives, then any
-	// folder the workspace gained since the set was last computed.
-	for (const currentSecondary of currentWorkingDirectories.slice(1)) {
-		addIfWorkspaceSecondary(currentSecondary);
-	}
-	for (const folder of workspaceFolders) {
-		addIfWorkspaceSecondary(folder);
-	}
-	return desired;
+export function computeDesiredWorkingDirectories(primary: URI): readonly URI[] {
+	return [primary];
 }
 
 /**
